@@ -82,13 +82,11 @@ On the team screen:
 - **Schedules** (sidebar): repeat a request for a team's lead, or the team's tests, on chosen days between a start and a stop time. At the start time a paused team is started and the request made; at the stop time the team is paused again (only if the schedule started it) or the tests are stopped. Each has Run now / Stop now, Pause and a weekly token estimate, plus Pause all. They run only while the Studio is open; a time missed while it was closed runs once. A new run is skipped while the last one is unfinished or the team is over budget.
   The list is a table (schedule, when, next run, last run, actions, on/off) with filter chips (All · Running · Active · Paused). Every start, skip, stop and failure is kept: the Last run column counts the last 7 days and Recent runs opens the history.
   The **Job catalog** tab has 8 ready-made jobs (Jira bugs, team tests, nightly build, code review, test gaps, release notes, security check, stale branches): Add schedule opens the form filled in, to change before saving.
-- **Create flow** (sidebar, or ⋯ on a team card): an animated, step-by-step flow of a team or of the whole Studio, to present. From Studio data (free), or describe your own and the lead designs it (uses tokens). Saved as one HTML file in `flows/` with Open in browser and Download. The player is [FlowStory](https://github.com/noyitz/flowstory) (Apache-2.0), loaded from the web, so the file needs the internet.
   **Options** per schedule (form step 3, task schedules): the lead's plan (team setting, approve automatically, or always ask you), the lead's model for planning, a token limit per run (the request and its tasks are paused when they pass it), and wait for budget (if a budget is reached at the start time, it starts once there is budget again, until the stop time). Set options show as chips in the table.
 - **Stopping work**: **Pause** on a task (its page or card menu) stops its agent now, with the tasks made from it, and keeps them in To do as paused until you press **Resume** (the agent starts the task again; commits already made stay). **Stop all now** on the team page pauses the team and every working task at once; Pause team only stops new work from starting. **Cancel task** asks first.
 - **Activity** (team tab): each agent's state right now (working or idle), what it is doing with a link to the task, the last thing it did, time in the run, live tokens, model and a context-fill bar (green under 60%, amber under 85%, red above). Idle agents show their last task. Updates every 3 s and uses no tokens.
 - **Parallel review** (team Settings, off by default): each finished task is reviewed by the reviewer, a tester and a security check at the same time (a teammate named for it, else the reviewer agent with that brief; the security check can only read). All must approve; any change asked sends it back. About 2-3x the review tokens.
-- **Team flow diagram** (top of the Pipeline tab): how work moves through this team, drawn from its agents and settings: you, the lead's plan and its gate, the teammates, the review, the final approval, and merge/push by you.
-- **Team tabs:** Workspace · Tasks · Pipeline (Flow, Map, Lanes) · Activity (with Usage & cost) · Jira tickets · Tests · Team (members, skills, security, Meetings) · Settings. Task chips look the same everywhere: a status-coloured edge and one badge (working Nm, in review, needs you, paused, approved).
+- **Team tabs:** Workspace · Tasks · Pipeline (Lanes, Map) · Activity (with Usage & cost) · Jira tickets · Tests · Team (members, skills, security, Meetings) · Settings. Task chips look the same everywhere: a status-coloured edge and one badge (working Nm, in review, needs you, paused, approved).
 - **Looks stuck:** a task that has shown no activity (no log line, no token use) for 20 minutes gets a warning on
   Home, its team page and the task, with **Restart** (stops the agent and starts the task again; commits on its branch
   stay). A long build or flash prints nothing until it ends, so check the last step before restarting.
@@ -119,8 +117,8 @@ On the team screen:
   permission or turns auto-approval on, it shows exactly what it will do and waits for **Do it**.
 - **Chat window:** drag the bar on its right edge to resize it. The float button turns it into a movable window
   (drag its top bar, resize from its corner); the open-in-new button opens it in its own browser window.
-- **Pipeline** (team tab): stage counts, what each teammate is doing now and next, a flow diagram of tasks
-  (waits for / part of / asks), and live activity.
+- **Pipeline** (team tab): stage counts, what each teammate is doing now and next, and live
+  activity.
 - **Change the Studio with AI:** in the Studio assistant, ask for a feature or UI change ("add a button that…").
   It shows a plan; press **Apply change**. The app backs up its code to `data/backups`, makes the change, runs the
   self-test, and puts everything back automatically if it fails. **Undo last Studio change** restores the backup.

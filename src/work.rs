@@ -75,7 +75,7 @@ pub const PHASES: [(&str, &str); 13] = [
     ("auto", "Auto-approval decisions"),
     ("grouping", "Run-together check"),
     ("retro", "Run reviews"),
-    ("flow", "Flow diagrams"),
+    ("flow", "Flow diagrams"), // the feature is gone; names the tokens it used before
     ("other", "Other"),
 ];
 

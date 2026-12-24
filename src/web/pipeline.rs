@@ -1,17 +1,15 @@
-//! The Pipeline tab: the team at work. Lanes per teammate, how work flows through the team, or a live map.
+//! The Pipeline tab: the team at work. Lanes per teammate, or a live map.
 use super::{Do, Form, NONE, Reply, common::*, full, html::*, live, tasks::chip, team, there};
 use crate::{
     db::{self, Row},
     team as T,
     util::*,
-    work,
 };
 
 const LANES: [(&str, &str); 6] =
     [("todo", "Waiting"), ("running", "Working"), ("review", "Review"), ("needs_you", "Needs you"), ("stopped", "Stopped"), ("done", "Done")];
-const VIEWS: [(&str, &str, &str, &str, &str); 3] = [
+const VIEWS: [(&str, &str, &str, &str, &str); 2] = [
     ("lanes", "Lanes", "Tasks by teammate and stage", "view_agenda", "Every teammate's tasks by stage, with the latest handoffs"),
-    ("flow", "Flow", "How work moves", "east", "How work moves through this team, drawn from its agents and settings"),
     ("map", "Map", "Lead, list and teammates", "account_tree", "Live: the lead, the shared task list and each teammate"),
 ];
 
@@ -65,7 +63,6 @@ pub fn page(tid: i64, r: &Form) -> Res<Reply> {
                 hint
             )),
             match view.0 {
-                "flow" => live("pipe", flow(&t, &names)),
                 "map" => live("pipe", h!(r#"<div class="col" style="gap:20px">{}{}</div>"#, strip(), map(tid, &names, &rows))),
                 // the search box stays outside the part that is redrawn
                 _ => h!(
@@ -207,130 +204,6 @@ fn feed(tid: i64, wide: bool) -> Html {
             l.id(),
             head(l.s("text").replace(['*', '`'], "").trim(), 600)
         ))
-    )
-}
-
-// ----- flow -----
-
-/// How work moves through this team: you, the lead's plan, the teammates, the review, the final approval, the merge.
-fn flow(t: &Row, names: &[String]) -> Html {
-    let (tid, auto) = (t.id(), t.on("auto_approve"));
-    let rev = T::reviewer(t.s("path"));
-    let way = if t.s("review_flow").is_empty() { "agents" } else { t.s("review_flow") };
-    let checks = if rev.is_some() { work::reviewers(t, "") } else { vec![] };
-    let mut doers: Vec<&str> = names.iter().map(String::as_str).filter(|n| Some(*n) != rev.as_deref()).collect();
-    if doers.is_empty() {
-        doers = names.iter().map(String::as_str).collect();
-    }
-    let many = checks.len() > 1;
-    let step = |n: i64, ic: &str, title: &str, sub: &str, col: &str, people: &[&str], tagged: &str, extra: Html| {
-        h!(
-            r#"<div class="col" style="min-width:145px;max-width:230px;flex:1;padding:12px 14px;border-radius:12px;background:{}14;border:1px solid {}55"><div class="row nw"><span class="no-shrink b t11" style="width:22px;height:22px;border-radius:6px;background:{};color:#0B0E13;display:flex;align-items:center;justify-content:center">{}</span><span class="b t13 grow">{}</span>{}</div><div class="tx2 t12" style="line-height:1.35">{}</div>{}{}{}</div>"#,
-            col,
-            col,
-            col,
-            n,
-            title,
-            icon(ic, 16, col),
-            sub,
-            when(!tagged.is_empty(), || h!(
-                r#"<span class="start sb t10" style="padding:2px 8px;border-radius:9px;background:{}33;color:{}">{}</span>"#,
-                col,
-                col,
-                tagged
-            )),
-            when(!people.is_empty(), || h!(
-                r#"<div class="row g4">{}</div>"#,
-                each(people.iter().take(6), |n| h!(r#"<span title="{}">{}</span>"#, db::display(tid, n), avatar(n, 22, "", &db::display(tid, n))))
-            )),
-            extra
-        )
-    };
-    let arrow = |label: &str| {
-        h!(
-            r#"<div class="col g0" style="min-width:34px;align-items:center;justify-content:center">{}<span class="muted t10">{}</span></div>"#,
-            icon("arrow_forward", 20, "#5B6473"),
-            label
-        )
-    };
-    let none = Html::default;
-    let last = match way {
-        _ if auto && way != "agents" => ("Lead approves", "Auto-approval: the lead gives the final OK in your place"),
-        "me" => ("You approve", "You give the final approval"),
-        "lead_me" => ("Lead, then you", "The lead signs off, then you give the final approval"),
-        _ => ("Approved", "The reviewer's OK is final"),
-    };
-    let plan = format!(
-        "Splits it into tasks and assigns teammates. {}",
-        if auto { "With auto-approval the lead approves its own plan." } else { "The plan waits for your OK." }
-    );
-    let merge = format!("Agents never merge or push; you press Merge and Push{}", if t.on("run_review") { ". A run review then suggests lessons" } else { "" });
-    let on = |b: bool| if b { "on" } else { "off" };
-    h!(
-        r#"<div class="panel col g12" style="padding:16px 18px"><div class="row">{}<span class="b t15">How work flows in this team</span><span class="muted t12 sp">Drawn from the team's agents and settings</span>{}</div><div class="row g4 stretch">{}{}{}{}{}{}{}{}{}{}{}</div><div class="row t12" style="gap:4px 20px;color:#9AA3B2;border-top:1px solid #1E242E;padding-top:10px">{}</div></div>"#,
-        icon("account_tree", 20, "#9d9dff"),
-        btn("Change in Settings", "tune").cls("flat small").dlg(format!("/dlg/team/{tid}/settings")),
-        step(1, "person", "You", "Give the team a task or a project", "#6E7BFF", &[], "", none()),
-        arrow(""),
-        step(2, "psychology", "Lead plans", &plan, "#FF7A9A", &["lead"], if auto { "Auto-approved" } else { "Waits for your OK" }, none()),
-        arrow(if auto { "auto" } else { "your OK" }),
-        step(3, "engineering", "Teammates work", "Each task on its own branch, one at a time per teammate", "#3DD68C", &doers, "", none()),
-        arrow(""),
-        match &rev {
-            None => step(4, "rate_review", "No review", "The team has no reviewer agent, so work goes straight on", "#8B93A1", &[], "", none()),
-            Some(_) if many => step(
-                4,
-                "rate_review",
-                "Parallel review",
-                "Three checks at once; any change asked sends it back (up to 2 rounds, then to you)",
-                "#C49BFF",
-                &[],
-                "",
-                each(&checks, |(c, a)| {
-                    let (ic, word) = match *c {
-                        "test" => ("science", "Tester"),
-                        "security" => ("shield", "Security check"),
-                        _ => ("rate_review", "Code review"),
-                    };
-                    h!(
-                        r#"<div class="row nw t11" style="padding:4px 8px;border-radius:8px;background:rgba(255,255,255,.04)">{}<span class="sp">{}</span><span class="muted trunc">{}</span></div>"#,
-                        icon(ic, 14, "#C49BFF"),
-                        word,
-                        db::display(tid, a)
-                    )
-                })
-            ),
-            Some(rev) => step(
-                4,
-                "rate_review",
-                "Review",
-                "The reviewer checks the files; changes asked send it back (up to 2 rounds, then to you)",
-                "#C49BFF",
-                &[rev],
-                "",
-                none()
-            ),
-        },
-        arrow(""),
-        step(5, "verified", last.0, last.1, "#FFB547", &[], if way != "agents" && !auto { "Your step" } else { "" }, none()),
-        arrow(""),
-        step(6, "merge", "You merge & push", &merge, "#6E7BFF", &[], "Your step", none()),
-        each(
-            [
-                ("Parallel review", on(many)),
-                (
-                    "Final approval",
-                    match way {
-                        "me" => "you",
-                        "lead_me" => "lead, then you",
-                        _ => "reviewer",
-                    }
-                ),
-                ("Auto-approval", on(auto)),
-                ("Run review", on(t.on("run_review"))),
-            ],
-            |(k, v)| h!(r#"<span>{}: <b style="color:#E6E9EF">{}</b></span>"#, k, v)
-        )
     )
 }
 

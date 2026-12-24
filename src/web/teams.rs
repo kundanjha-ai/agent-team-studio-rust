@@ -10,11 +10,10 @@ pub fn menu_of(t: &Row, groups: &[Row]) -> Html {
         &format!("t{id}"),
         ibtn("more_horiz", "More"),
         h!(
-            r#"<div class="eyebrow p8">Move to group</div>{}{}{}<div class="hr"></div>{}{}{}"#,
+            r#"<div class="eyebrow p8">Move to group</div>{}{}{}<div class="hr"></div>{}{}"#,
             each(groups, |g| item(g.s("name"), if g.id() == now { "check" } else { "workspaces" }).post(format!("/do/teams/move/{id}/{}", g.id())).into_html()),
             item("New group…", "add").dlg(format!("/dlg/teams/group?team={id}")),
             when(now > 0, || item("Remove from group", "logout").post(format!("/do/teams/move/{id}/0")).into_html()),
-            item("Create flow", "schema").dlg(format!("/dlg/flow?team={id}")),
             item("Hide team", "visibility_off").post(format!("/do/teams/hide/{id}")),
             item("Open team", "open_in_new").go(format!("/team/{id}"))
         ),

@@ -108,8 +108,7 @@ pub fn left(r: &Form) -> Html {
             h!(r#"<span class="pill ml" style="height:20px;padding:0 7px;background:#2A1E0E;color:#FFB547;font-size:11px">{}</span>"#, n)
         });
         let on = Html(if !key.is_empty() && key == here { r#" on" aria-current="page"#.into() } else { String::new() });
-        let to = if href.is_empty() { h!(r##"href="#" data-dialog="/dlg/flow""##) } else { h!(r#"href="{}""#, href) };
-        h!(r#"<a class="navlink plain{}" {}>{}<span>{}</span>{}</a>"#, on, to, icon(ic, 18, ""), label, badge)
+        h!(r#"<a class="navlink plain{}" href="{}">{}<span>{}</span>{}</a>"#, on, href, icon(ic, 18, ""), label, badge)
     };
     let now: Vec<i64> = engine::live_all().iter().map(|(_, i)| i.tokens).collect();
     let live_n: i64 = now.iter().sum();
@@ -123,12 +122,11 @@ pub fn left(r: &Form) -> Html {
         live(
             "side-nav",
             h!(
-                "{}{}{}{}{}{}{}",
+                "{}{}{}{}{}{}",
                 link("home", "Home", "/", "home"),
                 link("view_list", "All teams", "/teams", "teams"),
                 link("local_library", "Skill library", "/library", "library"),
                 link("event_repeat", "Schedules", "/schedules", "schedules"),
-                link("schema", "Create flow", "", ""),
                 link("notifications", "Needs you", "/#attention", ""),
                 link("settings", "Studio settings", "/settings", "settings")
             )

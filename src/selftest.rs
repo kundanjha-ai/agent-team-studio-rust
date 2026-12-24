@@ -931,7 +931,7 @@ fn screens(fw: i64, qa: i64) {
     assert!(seen.len() > 60, "only {} found", seen.len());
     assert!(posts.contains(&format!("/do/create/smaller/{c}")), "Make it smaller shows for two or more teammates");
     // the same for views
-    for v in ["flow", "map", "lanes"] {
+    for v in ["map", "lanes"] {
         assert_eq!(web::dispatch(true, &format!("/do/pipeline/view/{fw}/{v}"), "", false, b"").code, 200);
         assert_eq!(web::dispatch(false, &format!("/team/{fw}/pipeline"), "", false, b"").code, 200);
     }
@@ -946,7 +946,6 @@ fn screens(fw: i64, qa: i64) {
         "/do/library/starters",
         "/do/library/trending",
         "/do/changes",
-        "/do/flow",
         "/do/teams/find",
         "/do/teams/suggest",
     ];

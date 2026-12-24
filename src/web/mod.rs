@@ -8,7 +8,6 @@ mod agents;
 mod chat;
 mod common;
 mod create;
-mod flows;
 mod home;
 mod jira;
 mod library;
@@ -255,7 +254,6 @@ fn get(p: &[&str], r: &Form) -> Res<Reply> {
             "jira" => jira::dlg(rest, r),
             "meetings" => meetings::dlg(rest),
             "chat" => chat::dlg(rest),
-            "flow" => flows::dlg(r),
             "skills" => skills::dlg(rest, r),
             "library" => library::dlg(rest, r),
             "members" => members::dlg(rest, r),
@@ -269,17 +267,12 @@ fn get(p: &[&str], r: &Form) -> Res<Reply> {
             "git" => Ok(common::git_bar(r).into()),
             "chat" => chat::part(rest),
             "changes" => Ok(task::changes(id(rest.first().unwrap_or(&""))).into()),
-            "flow" => Ok(flows::makers(r).into()),
             "schedules" => Ok(schedules::hint(r).into()),
             "create" => create::part(rest, r),
             "jira" => jira::part(rest, r),
             _ => Err(NONE.into()),
         },
-        ["file", what, rest @ ..] => match *what {
-            "report" => tasks::report_file(rest, r),
-            "flow" => flows::file(r),
-            _ => Err(NONE.into()),
-        },
+        ["file", "report", rest @ ..] => tasks::report_file(rest, r),
         _ => Err(NONE.into()),
     }
 }
@@ -301,7 +294,6 @@ fn post(p: &[&str], r: &Form) -> Res<Do> {
         "assistant" => chat::assistant_act(rest, r),
         "meetings" => meetings::act(rest, r),
         "jira" => jira::act(rest, r),
-        "flow" => flows::act(rest, r),
         "skills" => skills::act(rest, r),
         "library" => library::act(rest, r),
         "members" => members::act(rest, r),
