@@ -1,5 +1,8 @@
 # Agent Team Studio (Rust)
 
+[![Tests](https://github.com/kundanjha-ai/agent-team-studio-rust/actions/workflows/tests.yml/badge.svg)](https://github.com/kundanjha-ai/agent-team-studio-rust/actions/workflows/tests.yml)
+[![MIT licence](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
+
 **Build your own AI team on your PC. No code needed, and it asks you before risky steps.**
 
 Say what your work is. The Studio designs a team of AI agents for it, and the team plans, does and checks your tasks while you watch
@@ -7,12 +10,28 @@ on a board. One Rust program for **Windows and Linux**, with your own Claude Cod
 
 This is the Rust version of the Python Agent Team Studio: the same screens, features and rules.
 
+## What it does
+
+- **Creates teams:** answer a few questions, check the design, and it builds the agents.
+- **Plans and works:** a lead splits your request into tasks, agents do them, and a reviewer checks the results.
+- **Asks first:** risky steps wait for your OK. It never merges or pushes code by itself.
+- **Shows everything:** a task board, a live pipeline, chats, meetings, token use and limits.
+- **Works with your tools:** Git branches per request, Jira, schedules, and tests for your team.
+- **Checks skills:** every added skill is scanned, and one that fails can't be installed.
+
 ## Start
+
+Get the code: press **Code → Download ZIP** and unzip it, or:
+
+```bash
+git clone https://github.com/kundanjha-ai/agent-team-studio-rust.git
+cd agent-team-studio-rust
+```
 
 **Windows 10 or 11:** double-click `setup.bat`. It installs what is missing, builds the program and starts it. Next time, use
 **Agent Team Studio (Rust)** on your desktop, or `start.bat`.
 
-**Linux:** needs [Rust](https://rustup.rs), a C compiler and [Claude Code](https://claude.com/claude-code) (run `claude` once to sign in).
+**Linux:** needs [Rust](https://rustup.rs) 1.92 or newer, a C compiler and [Claude Code](https://claude.com/claude-code) (run `claude` once to sign in).
 
 ```bash
 sudo apt install build-essential git python3 python3-venv
@@ -30,6 +49,8 @@ then `bash setup.sh --window` and `bash start.sh --window`.
 | `--no-open` | Don't open the browser |
 | `STUDIO_PORT` | Another port than 8090. If a port is taken, the next free one of ten is used |
 | `STUDIO_DB` | Another database file than `data/studio.db` |
+
+[.env.example](.env.example) lists every environment variable.
 
 The [user guide](docs/GUIDE.md) shows the rest: your first team, tasks, approvals, schedules, tests, Jira and Git.
 
@@ -58,11 +79,14 @@ scripts/          Windows setup
 data/             your teams, tasks and settings: made on first start, never in Git
 ```
 
-## Change it
+## Help and contributing
+
+- Found a bug or have an idea? Open an [issue](https://github.com/kundanjha-ai/agent-team-studio-rust/issues/new/choose).
+- Want to change something? [Contributing](CONTRIBUTING.md) shows how to set up, test and send a pull request.
+- Found a security problem? Don't open an issue: see [Security](SECURITY.md).
 
 ```bash
-cargo test                      # the logic with a fake AI, then every page and window is opened (no tokens, no network)
-cargo clippy --all-targets
+cargo test        # the logic with a fake AI, then every page and window is opened (no tokens, no network)
 ```
 
 ## Your data and safety
@@ -74,4 +98,5 @@ cargo clippy --all-targets
 
 ## Licence
 
-[MIT](LICENSE)
+[MIT](LICENSE): you may use, change and share it, also in paid products, if you keep the licence text. There is no warranty.
+Icons and libraries: [third-party notices](THIRD_PARTY_NOTICES.md).
