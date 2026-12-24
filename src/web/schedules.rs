@@ -272,7 +272,7 @@ fn catalog(rows: &[Row]) -> Html {
         each(CATALOG.iter().enumerate(), |(i, j)| {
             let added = rows.iter().any(|r| if j.kind == "tests" { r.s("kind") == "tests" } else { r.s("title") == j.title });
             h!(
-                r#"<div class="panel col p16" style="min-width:0"><div class="row nw">{}<span class="b t14 trunc grow">{}</span>{}</div><div class="tx2 t13">{}</div>{}<div class="row nw">{}<span class="mono t12">{}</span></div><div class="row" style="margin-top:auto;padding-top:6px">{}<span class="sp"></span>{}</div></div>"#,
+                r#"<div class="panel col p16" data-item style="min-width:0"><div class="row nw">{}<span class="b t14 trunc grow">{}</span>{}</div><div class="tx2 t13">{}</div>{}<div class="row nw">{}<span class="mono t12">{}</span></div><div class="row" style="margin-top:auto;padding-top:6px">{}<span class="sp"></span>{}</div></div>"#,
                 icon(j.icon, 20, "var(--ink2)"),
                 j.title,
                 chip(j.group, "var(--hover)", "var(--ink2)"),
@@ -325,7 +325,7 @@ fn line(s: &Row, off: bool, open: bool) -> Html {
     let (tally, runs) = (schedules::tally(id), schedules::history(id, 10));
     let counts: Vec<_> = ["started", "skipped", "waiting", "failed"].into_iter().filter_map(|k| tally.get(k).filter(|n| **n > 0).map(|n| (k, *n))).collect();
     h!(
-        r#"<div class="stab-row{}"><div class="stab-grid"><div class="col g4" style="min-width:0"><div class="row nw">{}<span class="b t14 trunc">{}</span></div><div class="row">{}{}</div>{}<div class="muted t12 trunc">{}</div>{}</div>
+        r#"<div class="stab-row{}" data-item><div class="stab-grid"><div class="col g4" style="min-width:0"><div class="row nw">{}<span class="b t14 trunc">{}</span></div><div class="row">{}{}</div>{}<div class="muted t12 trunc">{}</div>{}</div>
 <div class="col" style="min-width:0"><div class="row nw g4"><span class="b mono t15" style="color:var(--ink)">{}</span>{}<span class="b mono t15" style="color:var(--ink2)">{}</span></div><div class="dayrow row nw g4">{}</div></div><div>{}</div>
 <div class="col g4" style="min-width:0"><div class="row g4">{}</div>{}{}</div><div class="row nw g4">{}{}{}<span class="sp"></span>{}</div></div>{}</div>"#,
         if s.on("paused") { " off" } else { "" },
@@ -448,12 +448,14 @@ pub fn page(r: &Form) -> Res<Reply> {
         "schedules",
         10,
         h!(
-            r#"<div class="row g12"><div class="sp" style="min-width:280px"><h1>Schedules</h1><div class="muted">Repeat work on chosen days, inside a start and stop time. They run only while the Studio is open.</div></div>{}{}</div>{}"#,
+            r#"<div class="row g12"><div class="sp" style="min-width:280px"><h1>Schedules</h1><div class="muted">Repeat work on chosen days, inside a start and stop time. They run only while the Studio is open.</div></div>{}{}{}</div>{}{}"#,
+            find("Search schedules and jobs"),
             switch("off", "Pause all", db::setting(schedules::PAUSE_ALL) == "1")
                 .change("/do/schedules/pauseall")
                 .tip("Nothing new starts while this is on. A run already going still stops at its stop time."),
             btn("New schedule", "add").dlg("/dlg/schedules/new"),
-            live("sched", body(r))
+            live("sched", body(r)),
+            no_match()
         ),
     )
 }

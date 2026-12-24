@@ -29,7 +29,8 @@ pub fn all(_r: &Form) -> Res<Reply> {
         let mine: Vec<&Row> = teams.iter().filter(|t| t.i("group_id") == gid).collect();
         when(gid > 0 || !mine.is_empty(), || {
             h!(
-                r#"<div class="panel"><div class="row nw" style="padding:12px 16px;border-bottom:1px solid var(--line)">{}<span class="sb t15 trunc">{}</span><span class="muted t12 sp">{} team{}</span>{}</div>{}{}</div>"#,
+                r#"<div class="panel" data-part="{}"><div class="row nw" style="padding:12px 16px;border-bottom:1px solid var(--line)">{}<span class="sb t15 trunc">{}</span><span class="muted t12 sp">{} team{}</span>{}</div>{}{}</div>"#,
+                name,
                 icon(if gid > 0 { "workspaces" } else { "inbox" }, 18, "var(--mut)"),
                 name,
                 mine.len(),
@@ -44,7 +45,7 @@ pub fn all(_r: &Form) -> Res<Reply> {
                     r#"<div class="muted t13" style="padding:12px 16px">No teams yet. Pick this group for a team below or in its Settings.</div>"#
                 )),
                 each(&mine, |t| h!(
-                    r#"<div class="row g12" style="padding:8px 16px;border-bottom:1px solid var(--line);{}">{}<div class="col g0" style="flex:1 1 220px"><div class="sb trunc">{}</div><div class="mono muted t11 trunc">{}</div></div>{}{}{}{}</div>"#,
+                    r#"<div class="row g12" data-item style="padding:8px 16px;border-bottom:1px solid var(--line);{}">{}<div class="col g0" style="flex:1 1 220px"><div class="sb trunc">{}</div><div class="mono muted t11 trunc">{}</div></div>{}{}{}{}</div>"#,
                     if t.on("hidden") { "opacity:.55" } else { "" },
                     dot(if t.on("running") { "var(--run)" } else { "var(--faint)" }),
                     t.s("name"),
@@ -64,9 +65,11 @@ pub fn all(_r: &Form) -> Res<Reply> {
         "teams",
         5,
         h!(
-            r#"<div class="row g12 low"><div class="col g4 sp"><h1>All teams</h1><div class="muted">Every team, hidden ones too. Put teams in groups such as Development or HR & management, and hide the ones you don't need in the sidebar.</div></div>{}</div>{}"#,
+            r#"<div class="row g12 low"><div class="col g4 sp"><h1>All teams</h1><div class="muted">Every team, hidden ones too. Put teams in groups such as Development or HR & management, and hide the ones you don't need in the sidebar.</div></div>{}{}</div>{}{}"#,
+            find("Search teams"),
             btn("Create team group", "workspaces").cls("outline").dlg("/dlg/teams/group"),
-            live("all", h!(r#"<div class="col g16">{}{}</div>"#, each(&groups, |g| block(g.id(), g.s("name"))), block(0, "Not in a group")))
+            live("all", h!(r#"<div class="col g16">{}{}</div>"#, each(&groups, |g| block(g.id(), g.s("name"))), block(0, "Not in a group"))),
+            no_match()
         ),
     )
 }

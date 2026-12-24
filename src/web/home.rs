@@ -108,7 +108,7 @@ fn row(t: &Row, groups: &[Row]) -> Html {
         .map(|(k, l)| format!("{} {l}", n(k)))
         .collect();
     h!(
-        r#"<tr><td><div class="row nw g4"><a class="plain grow row nw g12" href="/team/{}">{}<span style="min-width:0"><span class="sb trunc" style="display:block">{}</span><span class="muted t13">Lead and {} agent{}</span></span></a>{}</div></td>
+        r#"<tr data-item><td><div class="row nw g4"><a class="plain grow row nw g12" href="/team/{}">{}<span style="min-width:0"><span class="sb trunc" style="display:block">{}</span><span class="muted t13">Lead and {} agent{}</span></span></a>{}</div></td>
 <td><span class="row nw {}">{}{}</span></td><td>{}</td><td>{}{}{}</td><td class="muted num">{}</td><td><div class="row nw right g4">{}{}</div></td></tr>"#,
         t.id(),
         team_mark(t.id(), t.s("name"), 34),
@@ -140,14 +140,9 @@ fn row(t: &Row, groups: &[Row]) -> Html {
 
 fn grid() -> Html {
     let all = db::q("SELECT * FROM teams WHERE hidden=0 ORDER BY name", []);
-    let top = h!(
-        r#"<div class="row"><h2 class="t15 sp">Teams</h2>{}</div>"#,
-        btn("New group", "").outline().dlg("/dlg/teams/group").tip("A named group of teams, e.g. Development or HR & management")
-    );
     if all.is_empty() {
         return h!(
-            r#"<div class="col g12">{}<div class="panel col g12" style="padding:28px 24px;align-items:flex-start"><div><div class="sb t15">No teams yet</div><div class="tx2">Create one in a few minutes, or import a team folder you already have.</div></div>{}</div></div>"#,
-            top,
+            r#"<div class="panel col g12" style="padding:28px 24px;align-items:flex-start"><div><div class="sb t15">No teams yet</div><div class="tx2">Create one in a few minutes, or import a team folder you already have.</div></div>{}</div>"#,
             btn("New team", "add").go("/create")
         );
     }
@@ -166,7 +161,9 @@ fn grid() -> Html {
         let on = !shut.contains(&gid);
         when(gid > 0 || !mine.is_empty(), || {
             h!(
-                r#"<div class="panel list"><div class="row nw g4" style="padding:6px 14px 6px 6px"><button type="button" class="btn flat left grow" style="color:var(--ink)" aria-expanded="{}" data-post="/do/home/group/{}">{}<span class="trunc">{}</span><span class="muted">{} team{}</span></button>{}</div>{}{}</div>"#,
+                r#"<div class="panel list" data-part="{}"><div class="row nw g4" style="padding:6px 14px 6px 6px"><button type="button" class="btn flat left grow" style="color:var(--ink)" aria-expanded="{}" data-post="/do/home/group/{}">{}<span class="trunc">{}</span><span class="muted">{} team{}</span></button>{}</div>{}{}</div>"#,
+                // a folded group shows no teams, but the search finds it by their names
+                if on { name.to_string() } else { format!("{name} {}", mine.iter().map(|t| t.s("name")).collect::<Vec<_>>().join(" ")) },
                 on.to_string(),
                 gid,
                 icon(if on { "expand_more" } else { "chevron_right" }, 20, "var(--mut)"),
@@ -180,8 +177,7 @@ fn grid() -> Html {
         })
     };
     h!(
-        r#"<div class="col g12">{}{}{}</div>"#,
-        top,
+        r#"<div class="col g12">{}{}</div>"#,
         each(&groups, |g| block(g.id(), g.s("name"))),
         block(0, if groups.is_empty() { "All teams" } else { "Not in a group" })
     )
@@ -240,7 +236,7 @@ pub fn page(_r: &Form) -> Res<Reply> {
         h!(
             r#"<div class="col" style="gap:26px"><header class="row g16 low"><div style="flex:1 1 320px">{}</div>{}{}{}</header>{}
 <div id="how" class="panel p16"{}><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px 28px">{}</div></div>
-<div class="row g16 top"><div id="attention" style="flex:1.4 1 420px;min-width:0">{}</div><div style="flex:1 1 330px;min-width:0">{}</div></div>{}{}</div>"#,
+<div class="row g16 top"><div id="attention" style="flex:1.4 1 420px;min-width:0">{}</div><div style="flex:1 1 330px;min-width:0">{}</div></div>{}<div class="col g12"><div class="row"><h2 class="t15 sp">Teams</h2>{}{}</div>{}{}</div></div>"#,
             live("head", headline()),
             btn("How it works", "").outline().js("show").a("data-to", "how").a("aria-expanded", &none.to_string()),
             agents::switch(0),
@@ -251,7 +247,10 @@ pub fn page(_r: &Form) -> Res<Reply> {
             live("needs", attention()),
             live("working", working()),
             live("stages", stages()),
-            live("teams", grid())
+            when(db::num("SELECT COUNT(*) FROM teams WHERE hidden=0", []) > 1, || find("Search teams").into_html()),
+            btn("New group", "").outline().dlg("/dlg/teams/group").tip("A named group of teams, e.g. Development or HR & management"),
+            live("teams", grid()),
+            no_match()
         ),
     )
 }

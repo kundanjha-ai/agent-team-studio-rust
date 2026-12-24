@@ -141,6 +141,8 @@ On the team screen:
   in between), then **Assign to** or **Run together**. Only those tasks run, even if the team is paused. **Check overlap first**
   finds tasks that share work and does them in one run; you see the groups before anything starts.
 - **Home:** what waits for you comes first, then **Working now** (every agent's current step, time and tokens), all work by stage, and your teams by group.
+- **Search:** type in the search box above a list to see only what has your words: ready-made teams (also by teammate, e.g. "tester"), Studio settings,
+  your teams on Home and **All teams**, and schedules with the job catalog.
 - **Themes:** Aurora (dark), Ocean, Honey and Canvas, in **Studio settings**. The Studio remembers your choice. In every theme amber means it waits for you,
   green means done or running, and each team keeps its own colour.
 - **Live tokens:** the sidebar, the cards, the Tasks tab and the task page count up while agents work. The count is exact at the end

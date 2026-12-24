@@ -26,11 +26,16 @@ const STARS: [(&str, &str); 6] = [
 ];
 
 fn row(label: &str, hint: &str, x: Html) -> Html {
-    h!(r#"<div class="row nw g16"><div class="col g0 grow"><div class="sb">{}</div><div class="muted t13 any">{}</div></div>{}</div>"#, label, hint, x)
+    h!(
+        r#"<div class="row nw g16" data-item><div class="col g0 grow"><div class="sb">{}</div><div class="muted t13 any">{}</div></div>{}</div>"#,
+        label,
+        hint,
+        x
+    )
 }
 
 fn section(title: &str, x: Html) -> Html {
-    h!(r#"<section class="panel col g16" style="padding:18px 20px"><h2>{}</h2>{}</section>"#, title, x)
+    h!(r#"<section class="panel col g16" style="padding:18px 20px" data-part="{}"><h2>{}</h2>{}</section>"#, title, title, x)
 }
 
 pub fn page() -> Res<Reply> {
@@ -77,11 +82,20 @@ pub fn page() -> Res<Reply> {
         "settings",
         0,
         h!(
-            r#"<div class="col g16" style="max-width:820px"><div><h1>Studio settings</h1><p class="tx2 mt8">For all teams. Each team also has its own Settings on its page.</p></div>{}<div data-form>{}</div>{}{}</div>"#,
-            section("Theme", live("themes", side::themes())),
+            r#"<div class="col g16" style="max-width:820px"><div class="row g12 low"><div class="sp"><h1>Studio settings</h1><p class="tx2 mt8">For all teams. Each team also has its own Settings on its page.</p></div>{}</div>{}<div data-form>{}</div>{}{}{}</div>"#,
+            find("Search settings"),
+            section(
+                "Theme",
+                h!(
+                    r#"<div data-item data-words="colour color look dark light {}">{}</div>"#,
+                    side::THEMES.map(|t| t.1).join(" "),
+                    live("themes", side::themes())
+                )
+            ),
             section("Work and skills", work),
             section("Accounts", accounts),
-            section("Your data", data)
+            section("Your data", data),
+            no_match()
         ),
     )
 }

@@ -227,6 +227,14 @@ pub fn ibtn(icon: &str, tip: &str) -> W {
 pub fn input(name: &str, label: &str, value: &str) -> W {
     w(Kind::Input, name, label, value)
 }
+/// A search box for the list on this page: it hides each `data-item` without your words (see filter in app.js).
+/// Keep it outside a live part, and put `no_match()` below the list.
+pub fn find(what: &str) -> W {
+    input("find", "", "").a("type", "search").a("data-filter", "[data-item]").a("aria-label", what).ph(&format!("{what}…")).sty("width:256px;max-width:100%")
+}
+pub fn no_match() -> Html {
+    Html(r#"<div class="muted" role="status" data-nomatch hidden>Nothing found. Try another word.</div>"#.into())
+}
 pub fn area(name: &str, label: &str, value: &str) -> W {
     w(Kind::Area, name, label, value)
 }

@@ -943,6 +943,18 @@ fn screens(fw: i64, qa: i64) {
         let html = String::from_utf8_lossy(&web::dispatch(false, "/settings", "", false, b"").body).into_owned();
         assert!(html.contains(&format!("aria-pressed=\"true\" data-post=\"/do/theme/{theme}\"")), "{theme} is not marked as chosen");
     }
+    // each long list has a search box, outside the parts that are redrawn, and something to search in
+    for (path, least) in [("/create", crate::ready::TEAMS.len()), ("/settings", 7), ("/teams", 2), ("/schedules?tab=catalog", 8), ("/", 2)] {
+        let (p, q) = path.split_once('?').unwrap_or((path, ""));
+        let html = String::from_utf8_lossy(&web::dispatch(false, p, q, true, b"").body).into_owned();
+        let n = |x: &str| html.matches(x).count();
+        assert_eq!((n("data-filter=\"[data-item]\""), n("data-nomatch")), (1, 1), "{path}");
+        assert!(n(" data-item") >= least, "{path}: only {} to search in", n(" data-item"));
+        for tag in ["div", "section", "tr"] {
+            let n = |x: String| re(&x).find_iter(&html).count();
+            assert_eq!(n(format!("<{tag}[ >]")), n(format!("</{tag}>")), "{path}: <{tag}> not closed");
+        }
+    }
     // the number of stars a skill's project needs can be changed, but only to one of the choices
     let keep = format!("max_parallel={}&run_minutes={}&daily_tokens={}", db::pref_n("max_parallel"), db::pref_n("run_minutes"), db::pref_n("daily_tokens"));
     for (stars, now) in [("1000", 1000), ("-5", 1000), ("20000", 20_000)] {

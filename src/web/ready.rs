@@ -18,14 +18,16 @@ fn mark(i: usize, t: &Ready) -> Html {
 }
 
 pub fn list() -> Html {
-    each(["Software", "Business"], |g| {
+    let groups = each(["Software", "Business"], |g| {
         h!(
-            r#"<h2 class="t16 mt8">{}</h2><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:12px">{}</div>"#,
+            r#"<div class="col g12" data-part="{}"><h2 class="t16 mt8">{}</h2><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:12px">{}</div></div>"#,
+            g,
             g,
             each(TEAMS.iter().enumerate().filter(|(_, t)| t.group == g), |(i, t)| {
                 let n = t.usual().len() + 1;
                 h!(
-                    r#"<div class="panel col g12 p16"><div class="row nw g12">{}<div class="col g0"><h3 class="t15 b">{}</h3><div class="muted t12">{} teammates and a lead · {}</div></div></div><div class="tx2 grow">{}</div><div>{}</div></div>"#,
+                    r#"<div class="panel col g12 p16" data-item data-words="{}"><div class="row nw g12">{}<div class="col g0"><h3 class="t15 b">{}</h3><div class="muted t12">{} teammates and a lead · {}</div></div></div><div class="tx2 grow">{}</div><div>{}</div></div>"#,
+                    t.crew.iter().map(|r| format!("{} {}", r.name, r.knows)).collect::<Vec<_>>().join(" "),
                     mark(i, t),
                     t.name,
                     n,
@@ -35,7 +37,8 @@ pub fn list() -> Html {
                 )
             })
         )
-    })
+    });
+    h!(r#"<div>{}</div>{}{}"#, find("Search ready-made teams"), groups, no_match())
 }
 
 /// How much work the team is for one normal job. Counted from how the Studio runs a job: the lead plans (1), each task

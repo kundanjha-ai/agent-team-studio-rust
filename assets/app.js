@@ -71,6 +71,17 @@
   }
   function multiText(d) { d.querySelector('summary').textContent = $$('input:checked', d).map(i => i.nextSibling.textContent).join(', '); }
 
+  // ----- search in a list: hides what does not have all your words. data-part = a group's name, data-words = more words -----
+  function filter(i) {
+    const f = formOf(i), words = i.value.toLowerCase().split(/\s+/).filter(Boolean), has = t => words.every(w => t.toLowerCase().includes(w));
+    const text = r => { const c = r.cloneNode(true); $$('select,button,details.menu', c).forEach(x => x.remove()); return c.textContent; };
+    const all = $$(i.dataset.filter, f), any = v => v.some(r => !r.hidden);
+    for (const r of all) r.hidden = !has(`${text(r)} ${r.dataset.words || ''} ${r.closest('[data-part]')?.dataset.part || ''}`);
+    const parts = $$('[data-part]', f);
+    for (const p of parts) p.hidden = words.length > 0 && !has(p.dataset.part) && !any($$(i.dataset.filter, p));
+    for (const n of $$('[data-nomatch]', f)) n.hidden = !words.length || any(all) || any(parts);
+  }
+
   // ----- parts that load later, once per address -----
   const cache = new Map();
   function loads(scope) {
@@ -84,6 +95,7 @@
   }
   function hydrate(scope) {
     loads(scope); shows(scope); echoes(scope); marks();
+    $$('[data-filter]').forEach(i => i.value && filter(i));   // new pieces follow the search too
     for (const e of $$('[data-go],[data-dialog],[data-q],[data-post]', scope))
       if (!/^(BUTTON|A|INPUT|SELECT|TEXTAREA|LABEL)$/.test(e.tagName) && !e.hasAttribute('tabindex')) { e.tabIndex = 0; e.setAttribute('role', 'button'); }
     $$('textarea', scope).forEach(grow);
@@ -327,7 +339,7 @@
     const t = e.target;
     if (t.tagName === 'TEXTAREA') grow(t);
     echoes(formOf(t));
-    if (t.dataset?.filter) for (const r of $$(t.dataset.filter, formOf(t))) r.hidden = !r.textContent.toLowerCase().includes(t.value.toLowerCase());
+    if (t.dataset?.filter) filter(t);
     if (t.dataset?.q && t.matches('input:not([type=checkbox]):not([type=date])')) {
       clearTimeout(late.get(t));
       late.set(t, setTimeout(() => setQ(rootOf(t), new URLSearchParams({ [t.dataset.q]: t.value }).toString()), 350));
