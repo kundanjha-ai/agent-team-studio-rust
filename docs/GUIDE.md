@@ -166,7 +166,7 @@ On the team screen:
   sign-in Git already has (never put a password in the link) and sends nothing back. Under the box you then see the project's
   branches and last commit: pick another branch to switch, and press **Get latest** for everyone's new commits. Switching is
   refused while files are not committed or a task is working in that folder.
-- **Your data stays on your PC.** Tasks and chats are saved in `data/studio.db`, which is created on first start.
+- **Your data is saved on your PC.** Tasks and chats are saved in `data/studio.db`, which is created on first start.
 - **Pictures:** paste one with Ctrl+V or press **Add image** in chats, replies, and task, project and team descriptions (PNG, JPG, GIF, WebP, up to 20 MB). They are kept in `data/uploads`, which Git ignores.
 
 ## Troubleshooting

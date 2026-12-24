@@ -135,7 +135,7 @@ pub fn page() -> Res<Reply> {
             section("Work and cost limits", "How much runs at once, and how much it may cost", limits),
             section("New teams", "Starting choices on Create a new team; you can still change them per team", new),
             section("Connections", "", links),
-            section("Data and folders", "Everything stays on this computer", data),
+            section("Data and folders", "Saved on this computer", data),
             section(
                 "Fixed safety rules",
                 "Not changeable here, on purpose",

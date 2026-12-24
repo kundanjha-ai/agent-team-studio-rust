@@ -96,7 +96,10 @@ cargo test        # the logic with a fake AI, then every page and window is open
 
 ## Your data and safety
 
-- Everything stays on your computer in `data/`. The AI you choose receives what its agents read and write.
+- Your teams, tasks, chats and settings are saved on your computer in `data/`. There is no server of ours and no tracking.
+- The app does go online: the AI you choose receives what its agents read and write, the pages load their fonts from Google, and
+  skills, Git and Jira contact GitHub, your Git host and Jira when you use them.
+- A flow page made with FlowStory loads its player from `noyitz.github.io` each time you open it.
 - The app only accepts connections from your own computer and has no login page, so don't open its port to a network.
 - Agents ask before risky actions, and every new skill is checked before it is added. This lowers the risk but is not a sandbox:
   agents run commands with your user's rights.
