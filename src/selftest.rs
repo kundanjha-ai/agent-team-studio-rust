@@ -935,6 +935,55 @@ fn screens(fw: i64, qa: i64) {
         assert_eq!(web::dispatch(true, &format!("/do/pipeline/view/{fw}/{v}"), "", false, b"").code, 200);
         assert_eq!(web::dispatch(false, &format!("/team/{fw}/pipeline"), "", false, b"").code, 200);
     }
+    for theme in ["ocean", "honey", "canvas", "aurora"] {
+        assert_eq!(web::dispatch(true, &format!("/do/theme/{theme}"), "", false, b"").code, 200);
+        let html = String::from_utf8_lossy(&web::dispatch(false, "/", "", false, b"").body).into_owned();
+        assert!(html.contains(&format!("data-theme=\"{theme}\"")), "the {theme} theme is not kept");
+        assert!(!html.contains("/do/theme/"), "the choice belongs in Studio settings only");
+        let html = String::from_utf8_lossy(&web::dispatch(false, "/settings", "", false, b"").body).into_owned();
+        assert!(html.contains(&format!("aria-pressed=\"true\" data-post=\"/do/theme/{theme}\"")), "{theme} is not marked as chosen");
+    }
+    // the number of stars a skill's project needs can be changed, but only to one of the choices
+    let keep = format!("max_parallel={}&run_minutes={}&daily_tokens={}", db::pref_n("max_parallel"), db::pref_n("run_minutes"), db::pref_n("daily_tokens"));
+    for (stars, now) in [("1000", 1000), ("-5", 1000), ("20000", 20_000)] {
+        web::dispatch(true, "/do/settings/save", "", false, format!("{keep}&min_stars={stars}").as_bytes());
+        assert_eq!(crate::skills::min_stars(), now, "after choosing {stars}");
+    }
+    // a ready-made team is there at once, sound, and not made twice; a backup holds its files
+    let fi = crate::ready::TEAMS.iter().position(|t| t.name == "Firmware development").unwrap();
+    let make = || {
+        web::dispatch(true, &format!("/do/create/ready/{fi}"), "", false, b"name=Ready+one&about=We+use+ESP32&crew=firmware-developer&crew=firmware-tester&model-firmware-developer=opus&extra-firmware-tester=Be+quick&approve=1")
+    };
+    assert_eq!((make().code, make().code), (200, 400));
+    let t = db::one("SELECT id, path FROM teams WHERE name='Ready one'", []).expect("the ready-made team");
+    assert_eq!(db::facts(t.id()), "We use ESP32");
+    assert_eq!((db::get_team(t.id()).s("review_flow"), crate::team_tests::all_for(t.id()).len()), ("me", 1));
+    let crew: Vec<(String, String)> = T::agents(t.s("path")).into_iter().map(|a| (a.name, a.model)).collect();
+    assert_eq!(
+        crew.iter().map(|(n, m)| (n.as_str(), m.as_str())).collect::<Vec<_>>(),
+        [("firmware-developer", "opus"), ("firmware-reviewer", "sonnet"), ("firmware-tester", "sonnet")]
+    );
+    // nobody chosen, or a model that doesn't exist: no team
+    for wrong in ["name=x", "name=x&crew=nobody", "name=x&crew=firmware-developer&model-lead=x%0Ay"] {
+        assert_eq!(web::dispatch(true, &format!("/do/create/ready/{fi}"), "", false, wrong.as_bytes()).code, 400, "{wrong}");
+    }
+    for i in 0..crate::ready::TEAMS.len() {
+        let a = web::dispatch(false, &format!("/create/ready/{i}"), "", false, b"");
+        let (html, t) = (String::from_utf8_lossy(&a.body).into_owned(), &crate::ready::TEAMS[i]);
+        assert_eq!(a.code, 200, "{}", t.name);
+        for tag in ["div", "section", "details", "ul", "ol", "label"] {
+            let n = |x: String| re(&x).find_iter(&html).count();
+            assert_eq!(n(format!("<{tag}[ >]")), n(format!("</{tag}>")), "{}: <{tag}> not closed", t.name);
+        }
+        assert!(t.crew.iter().all(|r| html.contains(&format!("value=\"{}\"", r.name))) && html.contains(t.reviewer.0), "{}", t.name);
+    }
+    assert_eq!(web::dispatch(false, "/create/ready/999", "", false, b"").code, 404);
+    assert!(!crate::team_tests::criteria(t.id()).good.is_empty() && crate::health::files(t.s("path")).is_empty());
+    assert_eq!(web::dispatch(false, &format!("/team/{}/members", t.id()), "", false, b"").code, 200);
+    assert_eq!(web::dispatch(true, "/do/settings/backup", "", false, b"").code, 200);
+    let kept = ls(db::DATA_DIR.join("backups")).into_iter().rfind(|p| name_of(p).starts_with("studio-")).expect("a backup");
+    assert!(kept.join("studio.db").is_file());
+    assert!(kept.join("teams").join(format!("{}-Ready_one", t.id())).join(".claude/agents/firmware-developer.md").is_file());
     // each button's address must be one the app knows. Not pressed for real: what starts programs, downloads or sends
     let skip = [
         "/do/ai/",

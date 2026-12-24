@@ -36,10 +36,9 @@ pub fn page(tid: i64, r: &Form) -> Res<Reply> {
         h!(
             r#"<div style="display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">{}</div>"#,
             each(COLS, |(st, label)| h!(
-                r#"<div class="panel row" style="padding:10px 14px">{}<span class="tx2 t13 sp">{}</span><span class="b t20" style="color:{}">{}</span></div>"#,
-                dot(color(st)),
+                r#"<div class="tint row {}" style="padding:10px 14px;border-radius:10px"><span class="tx2 t13 sp">{}</span><span class="n b t20">{}</span></div>"#,
+                tint(st),
                 label,
-                color(st),
                 rows.iter().filter(|x| x.s("status") == st).count()
             ))
         )
@@ -122,11 +121,11 @@ fn lanes(tid: i64, names: Vec<String>, mut rows: Vec<Row>, r: &Form) -> Html {
         let k = key(n);
         let shut = closed.contains(&k.as_str());
         h!(
-            r#"<div style="{};padding:10px 14px;border-bottom:1px solid #1A1F28;align-items:start"><button type="button" class="row nw link" style="background:none;border:0;padding:0;color:inherit;text-align:left;min-width:0" aria-expanded="{}" data-q="closed={}">{}{}<span style="min-width:0"><span class="sb t13 trunc" style="display:block">{}</span><span class="muted t11">{} tasks</span></span></button>{}</div>"#,
+            r#"<div style="{};padding:10px 14px;border-bottom:1px solid var(--line);align-items:start"><button type="button" class="row nw link" style="background:none;border:0;padding:0;color:inherit;text-align:left;min-width:0" aria-expanded="{}" data-q="closed={}">{}{}<span style="min-width:0"><span class="sb t13 trunc" style="display:block">{}</span><span class="muted t11">{} tasks</span></span></button>{}</div>"#,
             grid,
             (!shut).to_string(),
             toggled(&closed, &k),
-            icon(if shut { "chevron_right" } else { "expand_more" }, 18, "#8B94A3"),
+            icon(if shut { "chevron_right" } else { "expand_more" }, 18, "var(--mut)"),
             face(tid, n, 26),
             who(tid, n),
             LANES.iter().map(|(st, _)| cell(n, st).len()).sum::<usize>(),
@@ -136,10 +135,7 @@ fn lanes(tid: i64, names: Vec<String>, mut rows: Vec<Row>, r: &Form) -> Html {
                     items.reverse(); // newest first
                 }
                 if shut {
-                    return h!(
-                        "<div>{}</div>",
-                        when(!items.is_empty(), || h!(r#"<span class="lcount" style="background:{}22;color:{}">{}</span>"#, color(st), color(st), items.len()))
-                    );
+                    return h!("<div>{}</div>", when(!items.is_empty(), || h!(r#"<span class="lcount" style="color:{}">{}</span>"#, color(st), items.len())));
                 }
                 let spot = format!("{k}:{st}");
                 let full = more.contains(&spot.as_str());
@@ -156,7 +152,7 @@ fn lanes(tid: i64, names: Vec<String>, mut rows: Vec<Row>, r: &Form) -> Html {
         )
     };
     h!(
-        r#"<div class="col g12"><div class="row"><div style="width:130px">{}</div>{}<span class="sp"></span>{}{}</div><div class="{}"><div class="panel x-scroll{}"><div style="min-width:{}px"><div style="{};padding:12px 14px;border-bottom:1px solid #1E242E">{}{}</div>{}{}</div></div>{}</div></div>"#,
+        r#"<div class="col g12"><div class="row"><div style="width:130px">{}</div>{}<span class="sp"></span>{}{}</div><div class="{}"><div class="panel x-scroll{}"><div style="min-width:{}px"><div style="{};padding:12px 14px;border-bottom:1px solid var(--line)">{}{}</div>{}{}</div></div>{}</div></div>"#,
         select("cap", "", &[("5", "5 per cell"), ("10", "10 per cell"), ("999", "All")], &cap.to_string()).a("aria-label", "Tasks per cell").q("cap"),
         switch("hide", &if hidden > 0 { format!("Hide empty columns ({hidden} hidden)") } else { "Hide empty columns".into() }, hide).q("hide"),
         btn(if shut_all { "Collapse all" } else { "Expand all" }, if shut_all { "unfold_less" } else { "unfold_more" })
@@ -190,14 +186,13 @@ fn feed(tid: i64, wide: bool) -> Html {
     h!(
         r#"<div class="panel col" style="{}padding:14px 16px;max-height:720px;overflow-y:auto;overflow-x:hidden" data-keep="feed"><div class="row"><span class="b t14 sp">Handoffs & activity</span>{}<span class="muted t12">live</span></div>{}<div style="{}">{}</div></div>"#,
         if wide { "" } else { "width:340px;flex:none;" },
-        dot("#3DD68C"),
+        dot("var(--run)"),
         when(logs.is_empty(), || h!(r#"<div class="muted">Nothing yet.</div>"#)),
         if wide { "display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:4px 16px" } else { "" },
         each(&logs, |l| h!(
-            r#"<div class="row nw top g12" style="padding:5px 0;border-bottom:1px solid #161B23"><span class="mono muted t11 no-shrink" style="padding-top:2px">{}</span><div class="grow"><div class="row nw g4"><span class="sb t12" style="color:{}">{}</span><a class="mono t11" href="/task/{}">#{}</a></div>
+            r#"<div class="row nw top g12" style="padding:5px 0;border-bottom:1px solid var(--line)"><span class="mono muted t11 no-shrink" style="padding-top:2px">{}</span><div class="grow"><div class="row nw g4"><span class="sb t12">{}</span><a class="mono t11" href="/task/{}">#{}</a></div>
 <details data-k="log{}"><summary class="tx2 t12 clamp2 any link" title="Click to show all / less">{}</summary></details></div></div>"#,
             stamp_at(l.f("ts"), "%H:%M"),
-            av_colors(if l.s("owner").is_empty() { "x" } else { l.s("owner") }).1,
             who(tid, l.s("owner")),
             l.i("task_id"),
             l.i("task_id"),
@@ -212,15 +207,15 @@ fn feed(tid: i64, wide: bool) -> Html {
 /// What a teammate does now: (word, background, colour, ring, sign) and the task it is on.
 fn state<'a>(mine: &[&'a Row]) -> ((&'static str, &'static str, &'static str, &'static str, &'static str), Option<&'a Row>) {
     for (st, look) in [
-        ("running", ("Working", "#13233A", "#7FB0FF", "#6E7BFF", "▶")),
-        ("review", ("In review", "#251C38", "#C79BFF", "#C79BFF", "◎")),
-        ("needs_you", ("Waiting for you", "#2A1E0E", "#FFB547", "#FFB547", "⏸")),
+        ("running", ("Working", "var(--runbg)", "var(--run)", "var(--run)", "▶")),
+        ("review", ("In review", "var(--hover)", "var(--ink2)", "var(--ink2)", "◎")),
+        ("needs_you", ("Waiting for you", "var(--askbg)", "var(--ask)", "var(--ask)", "⏸")),
     ] {
         if let Some(x) = mine.iter().find(|x| x.s("status") == st) {
             return (look, Some(x));
         }
     }
-    (("Idle", "#1A1F28", "#8B94A3", "#1E242E", ""), None)
+    (("Idle", "var(--hover)", "var(--mut)", "var(--line)", ""), None)
 }
 
 fn mate(tid: i64, n: &str, rows: &[Row]) -> Html {
@@ -229,9 +224,9 @@ fn mate(tid: i64, n: &str, rows: &[Row]) -> Html {
     let ((word, bg, fg, ring, sign), cur) = state(&mine);
     let next = mine.iter().find(|x| x.s("status") == "todo");
     h!(
-        r#"<div class="col w100" style="padding:12px;border-radius:10px;background:#0F1319;border:1px solid {}"><div class="row nw">{}<div style="min-width:0"><div class="sb t13 trunc">{}</div><div class="muted t11 trunc">{}</div></div></div><span class="tag start" style="background:{};color:{}">{}</span>{}<div class="muted t11">{} queued · {} done</div></div>"#,
+        r#"<div class="col w100" style="padding:12px;border-radius:10px;background:var(--card);border:1px solid {}"><div class="row nw">{}<div style="min-width:0"><div class="sb t13 trunc">{}</div><div class="muted t11 trunc">{}</div></div></div><span class="tag start" style="background:{};color:{}">{}</span>{}<div class="muted t11">{} queued · {} done</div></div>"#,
         ring,
-        avatar(n, 34, if word == "Working" { "#3DD68C" } else { "" }, &db::display(tid, n)),
+        avatar(n, 34, if word == "Working" { "var(--run)" } else { "" }, &db::display(tid, n)),
         db::display(tid, n),
         n,
         bg,
@@ -253,9 +248,9 @@ fn map(tid: i64, names: &[String], rows: &[Row]) -> Html {
     let link = |label: &str, both: bool| {
         h!(
             r#"<div class="col g0" style="align-items:center">{}<span class="muted t11">{}</span>{}</div>"#,
-            icon("north", 14, if both { "#5B6473" } else { "transparent" }),
+            icon("north", 14, if both { "var(--faint)" } else { "transparent" }),
             label,
-            icon("south", 14, "#5B6473")
+            icon("south", 14, "var(--faint)")
         )
     };
     let open: Vec<&Row> = rows.iter().filter(|x| is_open(x)).collect();
@@ -270,15 +265,15 @@ fn map(tid: i64, names: &[String], rows: &[Row]) -> Html {
         })
         .collect();
     h!(
-        r#"<div class="panel" style="padding:20px"><div class="row nw g12" style="padding:12px 16px;border-radius:10px;background:#2A1A22;border:1px solid #6B2E3E">{}<div class="sp"><div class="b t14">Main agent (Team Lead)</div><div class="muted t12">Plans the work, puts tasks on the shared list, checks the result</div></div><span class="tag" style="background:{};color:{}">{}{}</span></div>{}
-<div class="col" style="padding:12px 16px;border-radius:10px;background:#0F2233;border:1.5px dashed #2F6A9A"><div class="row">{}<span class="b t14">Shared task list</span><span class="muted t12">{} open · {} waiting to be claimed</span></div><div class="row">{}{}{}</div></div>{}</div>"#,
-        avatar("lead", 34, if word == "Working" { "#3DD68C" } else { "" }, ""),
+        r#"<div class="panel" style="padding:20px"><div class="row nw g12" style="padding:12px 16px;border-radius:10px;background:var(--card);border:1px solid var(--line)">{}<div class="sp"><div class="b t14">Main agent (Team Lead)</div><div class="muted t12">Plans the work, puts tasks on the shared list, checks the result</div></div><span class="tag" style="background:{};color:{}">{}{}</span></div>{}
+<div class="col" style="padding:12px 16px;border-radius:10px;background:var(--card);border:1.5px dashed var(--edge)"><div class="row">{}<span class="b t14">Shared task list</span><span class="muted t12">{} open · {} waiting to be claimed</span></div><div class="row">{}{}{}</div></div>{}</div>"#,
+        avatar("lead", 34, if word == "Working" { "var(--run)" } else { "" }, ""),
         bg,
         fg,
         word,
         cur.map_or(String::new(), |c| format!(" · #{} {}", c.id(), head(c.s("title"), 50))),
         link("Plans & assigns tasks", false),
-        icon("checklist", 18, "#7FB0FF"),
+        icon("checklist", 18, "var(--ink2)"),
         open.len(),
         open.iter().filter(|x| x.s("owner").is_empty()).count(),
         each(open.iter().take(18), |x| h!(
@@ -293,13 +288,13 @@ fn map(tid: i64, names: &[String], rows: &[Row]) -> Html {
         when(open.len() > 18, || h!(r#"<span class="muted t11">+{} more</span>"#, open.len() - 18)),
         when(open.is_empty(), || small("Empty: give the team a task or project.")),
         when(!names.is_empty(), || h!(
-            r#"<div style="display:grid;gap:12px;grid-template-columns:repeat({},minmax(0,1fr))">{}</div><div class="row mt12" style="padding:10px 14px;border-radius:10px;background:#151A22;border:1px solid #1E242E">{}<span class="sb t13">Teammates talk directly</span>{}{}</div>"#,
+            r#"<div style="display:grid;gap:12px;grid-template-columns:repeat({},minmax(0,1fr))">{}</div><div class="row mt12" style="padding:10px 14px;border-radius:10px;background:var(--hover);border:1px solid var(--line)">{}<span class="sb t13">Teammates talk directly</span>{}{}</div>"#,
             names.len().min(5),
             each(names, |n| h!(r#"<div class="col g0" style="align-items:center">{}{}</div>"#, link("claim & update", true), mate(tid, n, rows))),
-            icon("forum", 16, "#C79BFF"),
+            icon("forum", 16, "var(--ink2)"),
             when(talks.is_empty(), || small("No questions between teammates yet (they use ASK_TEAMMATE).")),
             each(talks.iter().take(6), |(a, x)| h!(
-                r#"<a class="row nw g4 t12" style="padding:3px 10px;border-radius:12px;background:#1E1830;color:#E6E9EF" href="/task/{}"><span class="sb">{} ⇄ {}</span><span class="mono muted t11">#{}</span></a>"#,
+                r#"<a class="row nw g4 t12" style="padding:3px 10px;border-radius:7px;background:var(--hover);color:var(--ink)" href="/task/{}"><span class="sb">{} ⇄ {}</span><span class="mono muted t11">#{}</span></a>"#,
                 x.id(),
                 who(tid, a.s("owner")),
                 who(tid, x.s("owner")),

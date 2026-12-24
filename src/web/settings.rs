@@ -1,146 +1,87 @@
-//! Settings for the whole Studio (each team still has its own Settings on its page).
-use super::{Do, Form, Reply, common::open_path, html::*, page as a_page};
-use crate::{db, jira, skills, util::*};
-use std::sync::LazyLock;
+//! Settings for the whole Studio: only what you may really need to change (each team has its own Settings on its page).
+use super::{Do, Form, Reply, common::open_path, html::*, live, page as a_page, side};
+use crate::{db, jira, util::*};
+use std::path::Path;
 
 /// (setting, label, hint, lowest, highest)
-const NUMBERS: [(&str, &str, &str, i64, i64); 4] = [
-    ("max_parallel", "Tasks running at once", "Across all teams. More = faster, but uses your Claude limits sooner.", 1, 6),
-    ("run_minutes", "Time limit for one agent run (minutes)", "A run that takes longer is stopped and comes back to you.", 5, 240),
+const NUMBERS: [(&str, &str, &str, i64, i64); 3] = [
+    ("max_parallel", "Agents working at the same time", "More is faster, but uses up your AI plan sooner. From 1 to 6.", 1, 6),
     (
-        "daily_tokens",
-        "Daily token limit (0 = none)",
-        "When the Studio used this many tokens in the last 24 hours, no new task starts until usage drops.",
-        0,
-        i64::MAX,
+        "run_minutes",
+        "Longest time for one agent run, in minutes",
+        "An agent that takes longer is stopped, and the task comes back to you. From 5 to 240.",
+        5,
+        240,
     ),
-    ("max_decisions", "Lead decisions per task (auto-approval)", "After this many decisions in one task it comes to you.", 1, 10),
+    ("daily_tokens", "Daily token limit", "At this many tokens in 24 hours, no new task starts until usage drops. 0 means no limit.", 0, i64::MAX),
+];
+
+const STARS: [(&str, &str); 6] = [
+    ("20000", "20,000 or more (recommended)"),
+    ("10000", "10,000 or more"),
+    ("5000", "5,000 or more"),
+    ("1000", "1,000 or more"),
+    ("100", "100 or more"),
+    ("0", "Any project"),
 ];
 
 fn row(label: &str, hint: &str, x: Html) -> Html {
-    h!(r#"<div class="row nw g16"><div class="col g0 grow"><div class="t13">{}</div><div class="muted t12 any">{}</div></div>{}</div>"#, label, hint, x)
+    h!(r#"<div class="row nw g16"><div class="col g0 grow"><div class="sb">{}</div><div class="muted t13 any">{}</div></div>{}</div>"#, label, hint, x)
 }
 
-fn section(title: &str, sub: &str, x: Html) -> Html {
-    h!(r#"<div class="panel col g12" style="padding:18px 20px"><div><div class="b t15">{}</div><div class="muted t12">{}</div></div>{}</div>"#, title, sub, x)
-}
-
-fn claude() -> String {
-    static VERSION: LazyLock<String> = LazyLock::new(|| {
-        let mut c = cmd(which("claude").unwrap_or_default());
-        c.arg("--version");
-        capture(c, 20).map(|d| d.out.trim().to_string()).unwrap_or_default()
-    });
-    match which("claude") {
-        None => "not found: install Claude Code".into(),
-        Some(_) if VERSION.is_empty() => "installed".into(),
-        Some(_) => VERSION.clone(),
-    }
-}
-
-fn folders() -> [(&'static str, &'static str, String); 3] {
-    [
-        ("app", "App folder", db::APP_DIR.to_string_lossy().into()),
-        ("teams", "Default folder for new teams", db::TEAMS_DIR.to_string_lossy().into()),
-        ("db", "Database (tasks, chats, history)", db::DB_PATH.to_string_lossy().into()),
-    ]
+fn section(title: &str, x: Html) -> Html {
+    h!(r#"<section class="panel col g16" style="padding:18px 20px"><h2>{}</h2>{}</section>"#, title, x)
 }
 
 pub fn page() -> Res<Reply> {
-    let ticked: Vec<String> = db::pref("new_tools").split(',').map(str::to_string).collect();
-    let c = jira::creds();
-    let chrome: Vec<String> =
-        db::q("SELECT id, name FROM teams", []).iter().filter(|t| db::tools(t.id()).contains("chrome")).map(|t| t.s("name").to_string()).collect();
-    let limits = h!(
-        "{}{}",
+    let work = h!(
+        "{}{}<div>{}</div>",
         each(NUMBERS, |(k, l, hint, lo, hi)| row(
             l,
             hint,
-            number(k, "", db::pref_n(k), lo, if hi == i64::MAX { 0 } else { hi }).sty("width:130px").a("aria-label", l).into_html()
+            number(k, "", db::pref_n(k), lo, if hi == i64::MAX { 0 } else { hi }).sty("width:240px").a("aria-label", l).into_html()
         )),
         row(
-            "Model for suggestions on Needs you items",
-            "Cheap is fine: they are short hints.",
-            select("hint_model", "", &[("haiku", "Haiku (cheapest)"), ("sonnet", "Sonnet"), ("opus", "Opus")], &db::pref("hint_model"))
-                .sty("width:200px")
-                .into_html()
-        )
+            "GitHub stars a skill's project needs",
+            "Stars show how many people like a project. Fewer stars gives more choice, but less known authors. Every skill must still pass the security check.",
+            select("min_stars", "", &STARS, &db::pref("min_stars")).sty("width:240px").a("aria-label", "GitHub stars a skill's project needs").into_html()
+        ),
+        btn("Save", "").post("/do/settings/save")
     );
-    let new = h!(
+    let c = jira::creds();
+    let on = jira::configured();
+    let accounts = h!(
         "{}{}",
         row(
-            "Tools ticked by default",
-            "Nothing ticked = you choose each time.",
-            h!(r#"<div class="row g12">{}</div>"#, each(db::TOOLS, |(k, l)| W::into_html(check("new_tools", l, ticked.iter().any(|t| t == k)).value(k))))
+            "AI accounts",
+            "Sign in to Claude, Codex (ChatGPT) or Gemini, and choose which one is used.",
+            btn("Manage", "").outline().go("/accounts").into_html()
         ),
-        row(
-            "Lead's model for new teams",
-            "",
-            select(
-                "new_lead_model",
-                "",
-                &[("", "Your default model"), ("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku")],
-                &db::pref("new_lead_model")
-            )
-            .sty("width:200px")
-            .into_html()
-        )
-    );
-    let on = jira::configured();
-    let links = h!(
-        "{}{}{}",
-        row("Claude Code", "The engine every agent runs on (claude -p), with your own Claude login.", h!(r#"<span class="mono tx2 t12">{}</span>"#, claude())),
         row(
             "Jira",
-            &if on { format!("Connected as {} on {}", c.email, c.url) } else { "Not connected. Only needed for teams that use Jira.".into() },
-            if on {
-                btn("Disconnect", "link_off").cls("outline grey").post("/do/jira/forget").into_html()
-            } else {
-                btn("Connect", "link").cls("outline grey").dlg("/dlg/jira/connect").into_html()
-            }
-        ),
-        row(
-            "Chrome",
-            "Agents use your own signed-in Chrome through the Claude in Chrome extension. Turn it on per team: team Settings → Tools this team uses.",
-            h!(r#"<span class="tx2 t12">{}</span>"#, if chrome.is_empty() { "no team".into() } else { chrome.join(", ") })
+            &if on { format!("Connected as {} on {}", c.email, c.url) } else { "Only needed if a team works with Jira tickets.".into() },
+            if on { btn("Disconnect", "").outline().post("/do/jira/forget") } else { btn("Connect", "").outline().dlg("/dlg/jira/connect") }.into_html()
         )
     );
-    let data = h!(
-        "{}{}{}",
-        each(folders(), |(k, l, p)| row(l, &p, btn("Open", "folder_open").cls("flat grey").post(format!("/do/settings/open/{k}")).into_html())),
-        row(
-            "Back up the database now",
-            "A copy goes to the app's backups folder.",
-            btn("Back up", "backup").cls("outline grey").post("/do/settings/backup").into_html()
+    let data = row(
+        "Backup",
+        "Saves your tasks and chats, and each team's agents, skills and rules, in the data folder. Not the documents your teams made.",
+        h!(
+            r#"<div class="row nw">{}{}</div>"#,
+            btn("Open data folder", "").flat().post("/do/settings/open"),
+            btn("Back up now", "").outline().post("/do/settings/backup")
         ),
-        row(
-            "Changes made to the Studio with AI",
-            "Review or undo them in the Studio assistant.",
-            btn("Open assistant", "smart_toy").cls("flat grey").go("/assistant").into_html()
-        )
     );
-    let rules = [
-        format!("Skills are only added from GitHub repos with {}+ stars.", fmt(skills::MIN_STARS)),
-        "Never automatic, even with auto-approval: deleting files, git push or force, passwords and tokens, system changes, trusting a folder.".into(),
-        "The Jira token is kept in your system's credential store (Windows Credential Manager, or the keyring on Linux), never in a file.".into(),
-    ];
     a_page(
         "Studio settings",
         "settings",
         0,
         h!(
-            r#"<div class="col g16" style="max-width:920px" data-form><div class="row"><div class="col g0 sp"><h1 class="t20">Studio settings</h1><div class="muted t13">For the whole Studio. Each team also has its own Settings on its page.</div></div>{}{}</div>{}{}{}{}{}</div>"#,
-            btn("AI accounts", "swap_horiz").cls("outline grey").tip("Claude, Codex (ChatGPT) and Gemini logins, and the backup order").go("/accounts"),
-            btn("Save", "save").post("/do/settings/save"),
-            section("Work and cost limits", "How much runs at once, and how much it may cost", limits),
-            section("New teams", "Starting choices on Create a new team; you can still change them per team", new),
-            section("Connections", "", links),
-            section("Data and folders", "Saved on this computer", data),
-            section(
-                "Fixed safety rules",
-                "Not changeable here, on purpose",
-                each(&rules, |x| h!(r#"<div class="row nw top">{}<span class="tx2 t13">{}</span></div>"#, icon("lock", 16, "#5B6473"), x))
-            )
+            r#"<div class="col g16" style="max-width:820px"><div><h1>Studio settings</h1><p class="tx2 mt8">For all teams. Each team also has its own Settings on its page.</p></div>{}<div data-form>{}</div>{}{}</div>"#,
+            section("Theme", live("themes", side::themes())),
+            section("Work and skills", work),
+            section("Accounts", accounts),
+            section("Your data", data)
         ),
     )
 }
@@ -148,31 +89,69 @@ pub fn page() -> Res<Reply> {
 pub fn act(p: &[&str], r: &Form) -> Res<Do> {
     match p {
         ["save"] => {
+            let mut new = vec![];
             for (k, label, _, lo, hi) in NUMBERS {
                 let n: i64 = r.s(k).parse().map_err(|_| format!("{label}: write a whole number."))?;
-                db::set_setting(&format!("pref:{k}"), &n.clamp(lo, hi).to_string());
+                new.push((k, n.clamp(lo, hi).to_string()));
             }
-            let tools: Vec<String> = r.all("new_tools").into_iter().filter(|t| db::TOOLS.iter().any(|(k, _)| k == t)).collect();
-            db::set_setting("pref:new_tools", &tools.join(","));
-            for k in ["hint_model", "new_lead_model"] {
-                if ["", "haiku", "sonnet", "opus"].contains(&r.s(k)) {
-                    db::set_setting(&format!("pref:{k}"), r.s(k));
-                }
+            let stars = r.s("min_stars");
+            if !STARS.iter().any(|(k, _)| *k == stars) {
+                return Err("Choose how many stars a project needs.".into());
+            }
+            if stars != db::pref("min_stars") {
+                db::set_setting("trending", ""); // that list was made with the old number
+            }
+            new.push(("min_stars", stars.into()));
+            for (k, v) in new {
+                db::set_setting(&format!("pref:{k}"), &v);
             }
             Ok(Do::new().ok("Saved: in effect now"))
         }
-        ["open", what] => {
-            let (_, _, path) = folders().into_iter().find(|f| f.0 == *what).ok_or(super::NONE)?;
-            let p = std::path::Path::new(&path);
-            open_path(&if p.is_dir() { p } else { p.parent().unwrap_or(p) }.to_string_lossy());
+        ["open"] => {
+            open_path(&db::DATA_DIR.to_string_lossy());
             Ok(Do::new())
         }
         ["backup"] => {
-            let to = db::DATA_DIR.join("backups").join(format!("studio-{}.db", stamp("%Y%m%d-%H%M%S")));
-            std::fs::create_dir_all(to.parent().unwrap_or(&to)).map_err(|e| e.to_string())?;
-            db::try_ex("VACUUM INTO ?", [to.to_string_lossy()])?;
-            Ok(Do::new().ok(&format!("Saved {} in backups", name_of(&to))))
+            let to = db::DATA_DIR.join("backups").join(format!("studio-{}", stamp("%Y%m%d-%H%M%S")));
+            if to.exists() {
+                return Err("A backup was made just now.".into());
+            }
+            let gone = backup(&to).inspect_err(|_| remove_dir(&to))?; // half a backup is worse than none
+            let d = Do::new().ok(&format!("Saved in data/backups/{}", name_of(&to)));
+            Ok(if gone.is_empty() { d } else { d.say(&format!("Their folders are missing, so only their tasks and chats were saved: {}", gone.join(", "))) })
         }
         _ => Err(super::NONE.into()),
+    }
+}
+
+/// The database, and what makes each team: its agents, skills and rules. Returns the teams whose folder is gone.
+fn backup(to: &Path) -> Res<Vec<String>> {
+    std::fs::create_dir_all(to).map_err(|e| e.to_string())?;
+    db::try_ex("VACUUM INTO ?", [to.join("studio.db").to_string_lossy()])?;
+    let mut gone = vec![];
+    for t in db::q("SELECT id, name, path FROM teams ORDER BY id", []) {
+        let from = Path::new(t.s("path"));
+        if !from.is_dir() {
+            gone.push(t.s("name").to_string());
+            continue;
+        }
+        let dest = to.join("teams").join(format!("{}-{}", t.id(), name_of(from)));
+        for x in ls(from.join(".claude")).into_iter().filter(|x| name_of(x) != "worktrees") {
+            keep(&x, &dest.join(".claude").join(name_of(&x)))?;
+        }
+        for x in ["CLAUDE.md", ".mcp.json", "reference-docs"] {
+            keep(&from.join(x), &dest.join(x))?;
+        }
+    }
+    Ok(gone)
+}
+
+fn keep(from: &Path, to: &Path) -> Res<()> {
+    if from.is_dir() {
+        copy_dir(from, to)
+    } else if from.is_file() {
+        std::fs::create_dir_all(to.parent().unwrap_or(to)).and_then(|_| std::fs::copy(from, to)).map(|_| ()).map_err(|e| format!("{}: {e}", from.display()))
+    } else {
+        Ok(())
     }
 }

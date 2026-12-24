@@ -10,8 +10,11 @@ use crate::{
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
 
-const CATS: [(&str, &str, &str, &str); 3] =
-    [("new", "To do", "#1A1F28", "#B8C0CC"), ("indeterminate", "In progress", "#13233A", "#7FB0FF"), ("done", "Done", "#11291F", "#3DD68C")];
+const CATS: [(&str, &str, &str, &str); 3] = [
+    ("new", "To do", "var(--hover)", "var(--ink2)"),
+    ("indeterminate", "In progress", "var(--runbg)", "var(--run)"),
+    ("done", "Done", "var(--okbg)", "var(--ok)"),
+];
 const GROUPS: [(&str, &str); 5] = [("", "None"), ("status", "Status"), ("project", "Project"), ("assignee", "Assignee"), ("priority", "Priority")];
 const GRID: &str = "display:grid;grid-template-columns:28px 128px minmax(0,1fr) 130px 104px 70px 84px;gap:10px;align-items:center";
 
@@ -65,7 +68,7 @@ fn cap(s: &str) -> String {
     s.chars().next().map_or(String::new(), |c| c.to_uppercase().to_string() + &s[c.len_utf8()..])
 }
 fn cat_colors(i: &Issue) -> (&'static str, &'static str) {
-    CATS.iter().find(|c| c.0 == i.category).map_or(("#1A1F28", "#B8C0CC"), |c| (c.2, c.3))
+    CATS.iter().find(|c| c.0 == i.category).map_or(("var(--hover)", "var(--ink2)"), |c| (c.2, c.3))
 }
 fn on_board(tid: i64) -> HashSet<String> {
     db::q("SELECT jira_key FROM tasks WHERE team_id=? AND jira_key!=''", [tid]).iter().map(|r| r.s("jira_key").into()).collect()
@@ -111,7 +114,7 @@ fn empty(tid: i64, ic: &str, text: &str, b: W) -> Res<Reply> {
         h!(
             r#"{}<div class="fill scroll"><div class="col g12" style="align-items:center;padding:48px">{}<div class="tx2">{}</div>{}</div></div>"#,
             team::head(tid, "Jira tickets"),
-            icon(ic, 40, "#8B94A3"),
+            icon(ic, 40, "var(--mut)"),
             text,
             b
         ),
@@ -139,12 +142,12 @@ pub fn page(tid: i64, r: &Form) -> Res<Reply> {
     let sel = if r.has("sel") { r.s("sel") } else { l.all.first().map_or("", |i| i.key.as_str()) }.to_string();
     let n = |f: &dyn Fn(&Issue) -> bool| l.all.iter().filter(|i| f(i)).count();
     let kpis = [
-        ("", "Total", l.all.len(), "#6E7BFF"),
-        ("new", "Open", n(&|i| i.category == "new"), "#C79BFF"),
-        ("indeterminate", "In progress", n(&|i| i.category == "indeterminate"), "#7FB0FF"),
-        ("done", "Done", n(&|i| i.category == "done"), "#3DD68C"),
-        ("overdue", "Overdue", n(&overdue), "#FF8A8A"),
-        ("soon", "Due in 7 days", n(&soon), "#FFB547"),
+        ("", "Total", l.all.len(), "var(--ink)"),
+        ("new", "Open", n(&|i| i.category == "new"), "var(--ink2)"),
+        ("indeterminate", "In progress", n(&|i| i.category == "indeterminate"), "var(--run)"),
+        ("done", "Done", n(&|i| i.category == "done"), "var(--ok)"),
+        ("overdue", "Overdue", n(&overdue), "var(--bad)"),
+        ("soon", "Due in 7 days", n(&soon), "var(--ask)"),
     ];
     let state = if l.busy {
         "Syncing…".to_string()
@@ -162,9 +165,9 @@ pub fn page(tid: i64, r: &Form) -> Res<Reply> {
         btn("", "")
             .cls("fchip")
             .sty(&format!(
-                "height:30px;border-radius:15px;font-size:12px;font-weight:400;color:#E6E9EF;border:1px solid {};background:{}",
-                if on { "#6E7BFF" } else { "#2A3240" },
-                if on { "#1A2030" } else { "transparent" }
+                "height:30px;border-radius:7px;font-size:12px;font-weight:400;color:var(--ink);border:1px solid {};background:{}",
+                if on { "var(--ink2)" } else { "var(--line)" },
+                if on { "var(--hover)" } else { "transparent" }
             ))
             .face(h!(r#"{}{} <span class="muted">{}</span>"#, face, text, n))
             .a("aria-pressed", &on.to_string())
@@ -189,8 +192,8 @@ pub fn page(tid: i64, r: &Form) -> Res<Reply> {
         2,
         h!(
             r##"{}<div class="fill scroll" data-keep="jira"><div class="col g16" style="padding:20px 24px"><div class="row" data-form><div class="sp"><div class="b t18">Jira tickets</div>{}</div>{}{}{}{}</div>{}{}
-<div class="row nw g16 top" data-form><div class="panel grow"><div class="row" style="padding:12px 16px;border-bottom:1px solid #1E242E">{}<span class="muted t12 ml">Group by</span>{}<span class="sp"></span>{}{}</div>{}
-<div class="row nw g12" data-pickbar style="padding:8px 16px;background:#151A22;border-top:1px solid #1E242E;border-radius:0 0 12px 12px"><span class="tx2 t12 sp" data-n="# selected" data-none="Tick tickets to add several at once"></span>{}</div></div>
+<div class="row nw g16 top" data-form><div class="panel grow"><div class="row" style="padding:12px 16px;border-bottom:1px solid var(--line)">{}<span class="muted t12 ml">Group by</span>{}<span class="sp"></span>{}{}</div>{}
+<div class="row nw g12" data-pickbar style="padding:8px 16px;background:var(--hover);border-top:1px solid var(--line);border-radius:0 0 12px 12px"><span class="tx2 t12 sp" data-n="# selected" data-none="Tick tickets to add several at once"></span>{}</div></div>
 <div class="panel col g12 p16 no-shrink" style="width:380px">{}<hr>{}{}<div data-show="owner=_plan">{}</div>{}{}{}</div></div></div></div>"##,
             team::head(tid, "Jira tickets"),
             live("j-state", small(&state)),
@@ -204,7 +207,7 @@ pub fn page(tid: i64, r: &Form) -> Res<Reply> {
                     r#"<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px">{}</div>"#,
                     each(kpis, |(k, label, n, c)| h!(
                         r#"<div class="panel link col g4" style="padding:12px 14px;border-color:{}" data-q="kpi={}"><div class="row nw">{}<span class="muted t12">{}</span></div><div class="b t24" style="color:{}">{}</div></div>"#,
-                        if r.s("kpi") == k { "#6E7BFF" } else { "#1E242E" },
+                        if r.s("kpi") == k { "var(--ink2)" } else { "var(--line)" },
                         k,
                         dot(c),
                         label,
@@ -280,7 +283,7 @@ pub fn page(tid: i64, r: &Form) -> Res<Reply> {
 fn family_tags(i: &Issue) -> Html {
     h!(
         "{}{}",
-        when(i.subtasks > 0, || tag(&format!("{} subtasks", i.subtasks), "#2F2440", "#D3A8FF")),
+        when(i.subtasks > 0, || tag(&format!("{} subtasks", i.subtasks), "var(--hover)", "var(--ink2)")),
         when(!i.parent.is_empty(), || h!(r#"<span class="muted t11 no-shrink">↳ parent {}</span>"#, i.parent))
     )
 }
@@ -304,13 +307,13 @@ fn table(v: &[&Issue], sel: &str, have: &HashSet<String>, group: &str) -> Html {
     let row = |i: &&Issue| {
         let ((bg, fg), had) = (cat_colors(i), have.contains(&i.key));
         h!(
-            r#"<div class="link hov t13" style="{};padding:8px 16px;border-bottom:1px solid #1A1F28;{}" data-q="sel={}"{}>{}<span class="mono t12" style="color:#A9B1FF">{}</span><div class="row nw" style="min-width:0"><span class="trunc">{}</span>{}</div><span class="tx2 t12 trunc">{}</span><div style="min-width:0">{}</div><span class="t12" style="color:{}">{}</span><span class="t12" style="color:{}">{}</span></div>"#,
+            r#"<div class="link hov t13" style="{};padding:8px 16px;border-bottom:1px solid var(--line);{}" data-q="sel={}"{}>{}<span class="mono t12" style="color:var(--ink2)">{}</span><div class="row nw" style="min-width:0"><span class="trunc">{}</span>{}</div><span class="tx2 t12 trunc">{}</span><div style="min-width:0">{}</div><span class="t12" style="color:{}">{}</span><span class="t12" style="color:{}">{}</span></div>"#,
             GRID,
-            if sel == i.key { "background:#161C2B" } else { "" },
+            if sel == i.key { "background:var(--hover)" } else { "" },
             i.key,
             when(!had, || h!(r#" data-pick="{}""#, i.key)),
             if had {
-                h!(r#"<span title="Already on the board">{}</span>"#, icon("check_box", 18, "#3A4380"))
+                h!(r#"<span title="Already on the board">{}</span>"#, icon("check_box", 18, "var(--edge)"))
             } else {
                 h!(
                     r#"<button type="button" class="pickbox" data-pickbox role="checkbox" aria-checked="false" aria-label="Select {}">check_box_outline_blank</button>"#,
@@ -323,23 +326,23 @@ fn table(v: &[&Issue], sel: &str, have: &HashSet<String>, group: &str) -> Html {
             person(i),
             tag(&i.status, bg, fg),
             match i.priority.as_str() {
-                "highest" | "high" | "urgent" => "#FF8A8A",
-                "medium" => "#FFB547",
-                _ => "#8B94A3",
+                "highest" | "high" | "urgent" => "var(--bad)",
+                "medium" => "var(--ask)",
+                _ => "var(--mut)",
             },
             cap(&i.priority),
-            if overdue(i) { "#FF8A8A" } else { "#B8C0CC" },
+            if overdue(i) { "var(--bad)" } else { "var(--ink2)" },
             if i.due.is_empty() { "—" } else { &i.due }
         )
     };
     h!(
-        r#"<div class="x-scroll"><div style="min-width:760px"><div style="{};padding:8px 16px;border-bottom:1px solid #1E242E">{}</div>{}</div></div>"#,
+        r#"<div class="x-scroll"><div style="min-width:760px"><div style="{};padding:8px 16px;border-bottom:1px solid var(--line)">{}</div>{}</div></div>"#,
         GRID,
         each(["", "Key", "Summary", "Assignee", "Status", "Priority", "Due"], eyebrow),
         each(&groups, |(g, items)| h!(
             "{}{}",
             when(!group.is_empty(), || h!(
-                r#"<div class="row t12" style="padding:8px 16px;background:#0F1319"><span class="sb">{}</span><span class="muted">{}</span></div>"#,
+                r#"<div class="row t12" style="padding:8px 16px;background:var(--side)"><span class="sb">{}</span><span class="muted">{}</span></div>"#,
                 if g.is_empty() { "—" } else { g.as_str() },
                 items.len()
             )),
@@ -356,11 +359,11 @@ fn board(v: &[&Issue], sel: &str) -> Html {
             h!(
                 r#"<div class="kcol col p8"><div class="row">{}<span class="b t12" style="letter-spacing:.06em">{}</span><span class="muted t12">{}</span></div>{}</div>"#,
                 dot(fg),
-                label.to_uppercase(),
+                label,
                 items.len(),
                 each(items.iter().take(80), |i| h!(
-                    r#"<div class="tcard link w100" style="{}" data-q="sel={}"><div class="mono t11" style="color:#A9B1FF">{}</div><div class="t13" style="line-height:1.35">{}</div><div class="row nw">{}</div><div class="muted t11">{}</div></div>"#,
-                    if sel == i.key { "border-color:#6E7BFF" } else { "" },
+                    r#"<div class="tcard link w100" style="{}" data-q="sel={}"><div class="mono t11" style="color:var(--ink2)">{}</div><div class="t13" style="line-height:1.35">{}</div><div class="row nw">{}</div><div class="muted t11">{}</div></div>"#,
+                    if sel == i.key { "border-color:var(--ink2)" } else { "" },
                     i.key,
                     i.key,
                     i.summary,
@@ -377,7 +380,7 @@ fn detail(tid: i64, key: &str, have: &HashSet<String>) -> Html {
     let ((bg, fg), url) = (cat_colors(&i), jira::browse_url(&i.key));
     let row = |k: &str, v: &str| h!(r#"<span class="muted">{}</span><span class="trunc" title="{}">{}</span>"#, k, v, if v.is_empty() { "—" } else { v });
     h!(
-        r#"<div class="col g12"><div class="row"><span class="mono t12" style="color:#A9B1FF">{}</span>{}{}</div><div class="b any" style="font-size:17px;line-height:1.35">{}</div>
+        r#"<div class="col g12"><div class="row"><span class="mono t12" style="color:var(--ink2)">{}</span>{}{}</div><div class="b any" style="font-size:17px;line-height:1.35">{}</div>
 <div class="t13" style="display:grid;grid-template-columns:90px minmax(0,1fr);gap:8px 12px">{}{}{}{}{}{}</div>{}<div data-load="/part/jira/tree/{}"><span class="muted t12">Loading…</span></div>{}<div class="scroll tx2 t13" style="max-height:220px" data-keep="jd">{}</div>{}</div>"#,
         i.key,
         tag(&i.status, bg, fg),
@@ -393,7 +396,7 @@ fn detail(tid: i64, key: &str, have: &HashSet<String>) -> Html {
         i.key,
         eyebrow("Description"),
         markdown(if i.description.is_empty() { "*No description.*" } else { &i.description }),
-        when(have.contains(&i.key), || h!("<div>{}</div>", tag("Already on the board.", "#11291F", "#3DD68C")))
+        when(have.contains(&i.key), || h!("<div>{}</div>", tag("Already on the board.", "var(--okbg)", "var(--ok)")))
     )
 }
 
@@ -412,10 +415,10 @@ pub fn part(p: &[&str], _: &Form) -> Res<Reply> {
     fn line(i: &Issue, level: usize, me: bool) -> Html {
         let (bg, fg) = cat_colors(i);
         h!(
-            r#"<div class="link hov t12" style="padding:5px 8px 5px {}px;border-radius:6px;border-left:2px solid {};{}" data-q="sel={}"><div class="row nw"><span class="mono t11" style="color:#A9B1FF">{}</span><span class="muted t11 sp">{}</span>{}</div><div class="row nw"><span class="trunc grow">{}</span><span class="tx2 t11 trunc" style="max-width:90px">{}</span></div></div>{}"#,
+            r#"<div class="link hov t12" style="padding:5px 8px 5px {}px;border-radius:6px;border-left:2px solid {};{}" data-q="sel={}"><div class="row nw"><span class="mono t11" style="color:var(--ink2)">{}</span><span class="muted t11 sp">{}</span>{}</div><div class="row nw"><span class="trunc grow">{}</span><span class="tx2 t11 trunc" style="max-width:90px">{}</span></div></div>{}"#,
             8 + 14 * level,
-            if me { "#6E7BFF" } else { "transparent" },
-            if me { "background:#161C2B" } else { "" },
+            if me { "var(--ink2)" } else { "transparent" },
+            if me { "background:var(--hover)" } else { "" },
             i.key,
             i.key,
             i.kind,

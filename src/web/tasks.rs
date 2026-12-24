@@ -28,7 +28,7 @@ pub fn pick_bar(tid: i64) -> Html {
         r##"<div class="pickbar" data-pickbar="auto" hidden><span class="b no-shrink" data-n="# selected"></span>{}{}{}</div>"##,
         menu(
             "assign",
-            btn("Assign to", "person").cls("outline grey small"),
+            btn("Assign to", "person").cls("outline small"),
             each(T::names(db::get_team(tid).s("path")), |n| {
                 item(&db::labelled(tid, &n), "").a("data-picks", "").post(format!("/do/task/assign?team={tid}&to={}", quote(&n, ""))).into_html()
             })
@@ -67,16 +67,15 @@ pub fn card(tid: i64, x: &Row, flow: &str) -> Html {
     );
     let who = db::display(tid, x.s("owner"));
     h!(
-        r#"<div class="tcard" style="border-left:3px solid {}" data-go="/task/{}"{}><div class="row nw">{}<span class="mono muted t11">#{}</span>{}{}<span class="ml" title="Priority: {}">{}</span>{}</div>{}<div class="title" title="{}">{}</div>{}{}{}{}
+        r#"<div class="tcard" data-go="/task/{}"{}><div class="row nw">{}<span class="mono muted t11">#{}</span>{}{}<span class="ml" title="Priority: {}">{}</span>{}</div>{}<div class="title" title="{}">{}</div>{}{}{}{}
 <div class="row nw hr" style="padding-top:8px">{}<span class="tx2 t12 trunc sp">{}</span>{}{}</div>{}</div>"#,
-        color(st),
         id,
         pick_attr(x),
         pick_box(x),
         id,
         when(!label.is_empty(), || h!(
             r#"<span class="tag" style="max-width:110px;{}"><span class="trunc">{}</span></span>"#,
-            if x.s("jira_key").is_empty() { "background:#3A3214;color:#F2D06F" } else { "background:#13313F;color:#6FD0F2" },
+            "background:var(--hover);color:var(--ink2)",
             label
         )),
         status_badge(x),
@@ -86,8 +85,8 @@ pub fn card(tid: i64, x: &Row, flow: &str) -> Html {
         when(["project", "hire"].contains(&x.s("kind")) || x.i("parent") > 0, || h!(
             r#"<div class="row nw">{}{}</div>"#,
             match x.s("kind") {
-                "project" => tag("Project", "#2F2440", "#D3A8FF"),
-                "hire" => tag("Add teammate?", "#2A1E0E", "#FFB547"),
+                "project" => tag("Project", "var(--hover)", "var(--ink2)"),
+                "hire" => tag("Add teammate?", "var(--askbg)", "var(--ask)"),
                 _ => Html::default(),
             },
             when(x.i("parent") > 0, || h!(r#"<span class="muted t11">↳ part of #{}</span>"#, x.i("parent")))
@@ -95,32 +94,29 @@ pub fn card(tid: i64, x: &Row, flow: &str) -> Html {
         x.s("title"),
         x.s("title"),
         when(x.i("merged") > 0 || !with.is_empty(), || h!(
-            r#"<div class="t11" style="color:#A9B1FF">{}</div>"#,
+            r#"<div class="t11" style="color:var(--ink2)">{}</div>"#,
             if x.i("merged") > 0 { format!("Done together with #{}", x.i("merged")) } else { format!("Also does {}", with.join(", ")) }
         )),
-        when(n > 0, || h!(r#"<div class="row nw">{}<span class="muted t11">{}/{}</span></div>"#, bar((100 * d / n.max(1)) as i64, 4, "#6E7BFF"), d, n)),
+        when(n > 0, || h!(r#"<div class="row nw">{}<span class="muted t11">{}/{}</span></div>"#, bar((100 * d / n.max(1)) as i64, 4, "var(--ink2)"), d, n)),
         when(st == "needs_you" && !x.s("reason").is_empty(), || h!(
             r#"<div class="t12 warn">{}</div>{}"#,
             head(x.s("reason"), 110),
-            when(has_hints(x), || h!(r#"<div class="t11" style="color:#AAB4FF">💡 suggestions</div>"#))
+            when(has_hints(x), || h!(r#"<div class="t11" style="color:var(--ink2)">has suggestions</div>"#))
         )),
         when(st != "todo" || work::used(&[id]) > 0, || token_label(&[id], ["running", "review"].contains(&st))),
         if x.s("owner").is_empty() {
-            h!(r#"<div class="av" style="width:22px;height:22px;border:1px dashed #5B6473;color:#8B94A3">{}</div>"#, icon("person_outline", 13, ""))
+            h!(r#"<div class="av" style="width:22px;height:22px;border:1px dashed var(--faint);color:var(--mut)">{}</div>"#, icon("person_outline", 13, ""))
         } else {
             avatar(x.s("owner"), 22, "", &who)
         },
         if who.is_empty() { "Anyone" } else { &who },
-        when(!x.s("workdir").is_empty(), || h!(r#"<span title="{}">{}</span>"#, x.s("workdir"), icon("folder", 14, "#8B94A3"))),
+        when(!x.s("workdir").is_empty(), || h!(r#"<span title="{}">{}</span>"#, x.s("workdir"), icon("folder", 14, "var(--mut)"))),
         if x.s("due").is_empty() {
             h!(r#"<span class="muted t11">{}</span>"#, ago(x.f("created")))
         } else {
             h!(r#"<span class="warn t11" title="Due {}">{}</span>"#, x.s("due"), tail_of(x.s("due")))
         },
-        when(st == "done" && !["", "agents"].contains(&flow), || btn("Approve", "check")
-            .cls("flat small teal start")
-            .post(format!("/do/task/ok/{id}"))
-            .into_html())
+        when(st == "done" && !["", "agents"].contains(&flow), || btn("Approve", "check").cls("small start").post(format!("/do/task/ok/{id}")).into_html())
     )
 }
 
@@ -145,7 +141,7 @@ pub fn chip(x: &Row) -> Html {
         when(x.s("status") == "needs_you" && !x.s("reason").is_empty(), || h!(r#"<div class="warn t11">{}</div>"#, head(x.s("reason"), 220))),
         each(last, |l| h!(r#"<div class="muted t11 any">{} · {}</div>"#, stamp_at(l.f("ts"), "%H:%M"), head(&l.s("text").replace(['*', '`'], ""), 200))),
         if tok > 0 { format!("{} tokens", fmt(tok)) } else { "No tokens yet".into() },
-        when(pausable(x), || btn(pause, "").cls("flat small amber").post(&pause_to).into_html()),
+        when(pausable(x), || btn(pause, "").cls("flat small").post(&pause_to).into_html()),
         btn("Open", "open_in_new").cls("flat small").go(format!("/task/{}", x.id()))
     )
 }
@@ -188,21 +184,20 @@ pub fn page(tid: i64, r: &Form) -> Res<Reply> {
     let shown: Vec<&Line> = data.iter().filter(keep).collect();
     let cur = shown.iter().find(|x| x.r.id() == r.i("sel")).or(shown.first());
     let kpis = [
-        ("Given", data.len(), "#6E7BFF"),
-        ("In progress", count(&["In progress", "Lead is planning"]), "#7FB0FF"),
-        ("Needs you", count(&["Needs you"]), "#FFB547"),
-        ("Done", count(&["Done"]), "#3DD68C"),
-        ("Stopped", count(&["Stopped"]), "#FF6B6B"),
-        ("Not started", count(&["Waiting to start"]), "#B8C0CC"),
+        ("Given", data.len(), "var(--ink)"),
+        ("In progress", count(&["In progress", "Lead is planning"]), "var(--run)"),
+        ("Needs you", count(&["Needs you"]), "var(--ask)"),
+        ("Done", count(&["Done"]), "var(--ok)"),
+        ("Stopped", count(&["Stopped"]), "var(--bad)"),
+        ("Not started", count(&["Waiting to start"]), "var(--ink2)"),
     ];
     let exporting = r.on("export");
     let export = || {
         let text = work::report(tid, from, subs);
         let file = |kind: &str| format!("/file/report/{tid}/{kind}?period={}&subs={}", quote(period, ""), i64::from(subs));
-        let save =
-            |label: &str, ic: &str, kind: &str| h!(r#"<a class="btn outline grey w100" download href="{}">{}{}</a>"#, file(kind), icon(ic, 20, ""), label);
+        let save = |label: &str, ic: &str, kind: &str| h!(r#"<a class="btn outline w100" download href="{}">{}{}</a>"#, file(kind), icon(ic, 20, ""), label);
         h!(
-            r#"<div class="panel row g16 p16 top" style="border-color:#3A4380"><div class="col" style="flex:999 1 520px"><div class="eyebrow">Message for Teams · {}</div><pre class="mono t12 pre any sel" style="margin:0;padding:12px 14px;border-radius:8px;background:#0B0E13;border:1px solid #1E242E;max-height:360px;overflow:auto">{}</pre></div>
+            r#"<div class="panel row g16 p16 top" style="border-color:var(--edge)"><div class="col" style="flex:999 1 520px"><div class="eyebrow">Message for Teams · {}</div><pre class="mono t12 pre any sel" style="margin:0;padding:12px 14px;border-radius:8px;background:var(--side);border:1px solid var(--line);max-height:360px;overflow:auto">{}</pre></div>
 <div class="col" style="flex:1 1 220px">{}{}{}{}{}</div></div>"#,
             period,
             text,
@@ -217,7 +212,7 @@ pub fn page(tid: i64, r: &Form) -> Res<Reply> {
         r#"<div class="col g16"><div class="row g12"><div class="col g0 sp"><div class="b t18">Tasks</div><div class="muted t13">Everything you gave the team, how far each one is, and what came out of it</div></div>{}{}{}</div>
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px">{}</div>{}</div>"#,
         seg("period", &PERIODS.map(|p| (p, p)), period),
-        btn("Export report", "download").cls("outline grey").q(format!("export={}", if exporting { "" } else { "1" })),
+        btn("Export report", "download").cls("outline").q(format!("export={}", if exporting { "" } else { "1" })),
         btn("New task", "add").dlg(format!("/dlg/task/new?team={tid}")),
         each(kpis, |(l, n, c)| h!(
             r#"<div class="panel col g4" style="padding:12px 14px"><div class="row nw">{}<span class="muted t12">{}</span></div><div class="b t24" style="color:{}">{}</div></div>"#,
@@ -233,10 +228,10 @@ pub fn page(tid: i64, r: &Form) -> Res<Reply> {
         let r = &x.r;
         let on = cur.is_some_and(|c| c.r.id() == r.id());
         h!(
-            r#"<div class="link hov" style="user-select:none;{};padding:12px 16px;border-bottom:1px solid #1A1F28;{}" data-q="sel={}"{}><div class="row nw g4">{}<span class="mono t12" style="color:#A9B1FF">#{}</span></div>
+            r#"<div class="link hov" style="user-select:none;{};padding:12px 16px;border-bottom:1px solid var(--line);{}" data-q="sel={}"{}><div class="row nw g4">{}<span class="mono t12" style="color:var(--ink2)">#{}</span></div>
 <div class="col g0"><div class="sb t13 trunc">{}</div><div class="muted t12 trunc">{}</div></div><span class="mono tx2 t11 trunc">{}</span><div>{}</div><div class="row nw">{}<span class="muted t11">{} of {}</span></div>{}<span class="muted t12">{}</span></div>"#,
             GRID,
-            if on { "background:#161C2B" } else { "" },
+            if on { "background:var(--hover)" } else { "" },
             r.id(),
             pick_attr(r),
             pick_box(r),
@@ -245,7 +240,7 @@ pub fn page(tid: i64, r: &Form) -> Res<Reply> {
             work::result_line(r),
             if r.s("workdir").is_empty() { "—".into() } else { name_of(r.s("workdir")) },
             rollup_tag(x.label),
-            bar((100 * x.d / x.n.max(1)) as i64, 6, "#6E7BFF"),
+            bar((100 * x.d / x.n.max(1)) as i64, 6, "var(--ink2)"),
             x.d,
             x.n,
             if r.i("merged") > 0 {
@@ -263,7 +258,7 @@ pub fn page(tid: i64, r: &Form) -> Res<Reply> {
         sum.retain(|l| !l.is_empty());
         let row = |k: &str, v: &str| h!(r#"<span class="muted">{}</span><span class="any{}">{}</span>"#, k, if k == "Folder" { " mono t12" } else { "" }, v);
         h!(
-            r#"<div class="row"><span class="mono t12" style="color:#A9B1FF">#{}</span>{}<a class="t12 ml" href="/task/{}">Open task ↗</a></div><div class="b" style="font-size:17px;line-height:1.35">{}</div>{}
+            r#"<div class="row"><span class="mono t12" style="color:var(--ink2)">#{}</span>{}<a class="t12 ml" href="/task/{}">Open task ↗</a></div><div class="b" style="font-size:17px;line-height:1.35">{}</div>{}
 <div class="t13" style="display:grid;grid-template-columns:80px minmax(0,1fr);gap:8px 12px">{}{}{}{}</div>{}{}{}<div class="row nw">{}{}</div>"#,
             r.id(),
             rollup_tag(x.label),
@@ -278,7 +273,7 @@ pub fn page(tid: i64, r: &Form) -> Res<Reply> {
             row("Given", &stamp_at(r.f("created"), "%a %d %b, %H:%M")),
             row("Progress", &format!("{} of {} tasks done", x.d, x.n)),
             when(!res.is_empty(), || h!(
-                r#"<div class="eyebrow">Result</div><div class="t13 any" style="padding:10px 12px;border-radius:8px;background:#0F1319;border:1px solid #1E242E">{}</div>"#,
+                r#"<div class="eyebrow">Result</div><div class="t13 any" style="padding:10px 12px;border-radius:8px;background:var(--side);border:1px solid var(--line)">{}</div>"#,
                 res
             )),
             eyebrow(if !fam.is_empty() {
@@ -289,7 +284,7 @@ pub fn page(tid: i64, r: &Form) -> Res<Reply> {
                 "No subtasks yet"
             }),
             family_rows(tid, &fam),
-            btn("Copy summary", "content_copy").cls("outline grey grow").copy(&sum.join("\n"), "Summary"),
+            btn("Copy summary", "content_copy").cls("outline grow").copy(&sum.join("\n"), "Summary"),
             btn("Open task", "").cls("grow").go(format!("/task/{}", r.id()))
         )
     };
@@ -298,7 +293,7 @@ pub fn page(tid: i64, r: &Form) -> Res<Reply> {
         &format!("team{tid}"),
         3,
         h!(
-            r#"{}<div class="fill scroll" data-keep="tasks"><div class="col g16" style="padding:20px 24px">{}<div class="row g16 top"><div class="panel x-scroll" style="flex:999 1 860px;min-width:0"><div class="row" style="padding:12px 14px;border-bottom:1px solid #1E242E">{}<span class="sp"></span>{}</div>{}</div>
+            r#"{}<div class="fill scroll" data-keep="tasks"><div class="col g16" style="padding:20px 24px">{}<div class="row g16 top"><div class="panel x-scroll" style="flex:999 1 860px;min-width:0"><div class="row" style="padding:12px 14px;border-bottom:1px solid var(--line)">{}<span class="sp"></span>{}</div>{}</div>
 {}</div></div></div>{}"#,
             team::head(tid, "Tasks"),
             live("t-top", top),
@@ -307,8 +302,8 @@ pub fn page(tid: i64, r: &Form) -> Res<Reply> {
                 h!(
                     r#"<div class="row">{}</div>"#,
                     each(chips, |(l, n)| btn(&format!("{l}  {n}"), "")
-                        .cls(if filter == l { "small" } else { "outline dim small" })
-                        .sty("border-radius:14px")
+                        .cls(if filter == l { "small on" } else { "flat small" })
+                        .sty("border-radius:7px")
                         .q(format!("filter={l}"))
                         .into_html())
                 )
@@ -317,7 +312,7 @@ pub fn page(tid: i64, r: &Form) -> Res<Reply> {
             live(
                 "t-list",
                 h!(
-                    r#"<div style="{};padding:8px 16px;border-bottom:1px solid #1E242E">{}</div>{}{}"#,
+                    r#"<div style="{};padding:8px 16px;border-bottom:1px solid var(--line)">{}</div>{}{}"#,
                     GRID,
                     each(["Task", "Title", "Folder", "Status", "Progress", "Tokens", "Given"], eyebrow),
                     when(shown.is_empty(), || h!(
@@ -370,7 +365,7 @@ fn run_dlg(tid: i64, ids: &[i64]) -> Res<Reply> {
     let body = match checks.get(&tid).filter(|(x, _)| *x == ids) {
         Some((_, None)) => {
             let n = engine::info(&format!("together-{tid}")).map_or(0, |i| i.tokens);
-            h!(r#"<div class="row nw g12">{}<span class="mono t12 good">⚡ {} tokens</span></div>"#, spinner("Looking for overlap between the tasks…"), fmt(n))
+            h!(r#"<div class="row nw g12">{}<span class="mono t12 good">{} tokens</span></div>"#, spinner("Looking for overlap between the tasks…"), fmt(n))
         }
         Some((_, Some(p))) => h!(
             r#"{}{}{}{}{}<div class="row">{}{}</div>"#,

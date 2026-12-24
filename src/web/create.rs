@@ -1,5 +1,5 @@
 //! New team: make one (folder, description, design, build), get ideas for one, or import one.
-use super::{Do, Form, NONE, Reply, common::*, dialog, html::*, live, members::MODELS, page as page_, skills as sk, teams, there};
+use super::{Do, Form, NONE, Reply, common::*, dialog, html::*, live, members::MODELS, page as page_, ready, skills as sk, teams, there};
 use crate::{
     alts::{self, LIB, NEW},
     creator, db, images, suggest, team as T, team_tests,
@@ -20,33 +20,34 @@ pub fn start(r: &Form) -> Res<Reply> {
             n += 1;
         }
     }
+    let chosen = if r.s("kind") == "ready" { "ready" } else { "create" };
     let kind = |k: &str, ic: &str, title: &str, text: &str| {
         h!(
             r#"<label class="kindcard row nw g12{}" style="flex:1 1 260px;max-width:30rem"><input type="radio" name="choice" value="{}" data-kind{}>{}<div><div class="sb">{}</div><div class="muted t12">{}</div></div></label>"#,
-            if k == "create" { " on" } else { "" },
+            if k == chosen { " on" } else { "" },
             k,
-            Html(if k == "create" { " checked" } else { "" }.into()),
-            icon(ic, 26, "#AAB4FF"),
+            Html(if k == chosen { " checked" } else { "" }.into()),
+            icon(ic, 26, "var(--ink2)"),
             title,
             text
         )
     };
     let step = |n: i64, ic: &str, title: &str, body: Html| {
         h!(
-            r#"<div class="row nw g12 top"><span class="av no-shrink" style="width:28px;height:28px;background:#2B2F5C;color:#A9B1FF">{}</span><div class="col g12 grow" style="padding-bottom:12px"><div class="sb" style="line-height:28px">{}</div><div class="col g12" data-show="step={}">{}</div></div></div>"#,
-            icon(ic, 16, "#A9B1FF"),
+            r#"<div class="row nw g12 top"><span class="av no-shrink" style="width:28px;height:28px;background:var(--hover);color:var(--ink2)">{}</span><div class="col g12 grow" style="padding-bottom:12px"><div class="sb" style="line-height:28px">{}</div><div class="col g12" data-show="step={}">{}</div></div></div>"#,
+            icon(ic, 16, "var(--ink2)"),
             title,
             n,
             body
         )
     };
-    let tools = db::pref("new_tools");
     page_("New team", "", 2, h!(
-        r#"<h1 class="b t24">New team</h1><div class="row g12" style="align-items:stretch">{}{}{}</div><div class="col g12" data-show="choice=import">{}</div><div class="col g12" data-show="choice=suggest">{}</div>
+        r#"<h1>New team</h1><div class="row g12" style="align-items:stretch">{}{}{}{}</div><div class="col g12" data-show="choice=ready">{}</div><div class="col g12" data-show="choice=import">{}</div><div class="col g12" data-show="choice=suggest">{}</div>
 <div class="col g16" data-show="choice=create"><div class="muted">Three steps: pick a folder, say what the team should do (a job title is enough: press Rewrite with AI and it fills in the rest, teammates included), then review the design. Nothing is written until you press Build; building uses about 100–200K tokens.</div>
 <div class="col" data-form><input type="hidden" name="step" value="{}"><input type="hidden" name="old" value="">{}{}{}</div>{}</div>"#,
+        kind("ready", "bolt", "Use a ready-made team", "Look at the whole team first. Uses no tokens to create"),
         kind("create", "auto_awesome", "Create a new team", "Describe the work and the Studio designs a team for it"), kind("suggest", "lightbulb", "Suggest a team", "Get ideas from your own work, messages and memory"),
-        kind("import", "folder_open", "Import an existing team", "Add a team folder that is already on this PC"), teams::import_panel(), teams::suggest_panel(), if idea.is_some() { 2 } else { 1 },
+        kind("import", "folder_open", "Import an existing team", "Add a team folder that is already on this PC"), ready::list(), teams::import_panel(), teams::suggest_panel(), if idea.is_some() { 2 } else { 1 },
         step(1, "folder", "Where should the team live?", h!(
             r#"<div class="muted t12">Pick or type a folder. A new folder is created for you if it doesn't exist.</div><div class="row low">{}{}</div><div>{}</div>"#,
             input("folder", "Team folder name, or a full path", &folder).ph("e.g. HR_Team  (saved in the app's teams folder)").sty("width:576px;max-width:100%"), btn("Browse…", "folder_open").flat().post("/do/folder/folder"),
@@ -60,13 +61,13 @@ pub fn start(r: &Form) -> Res<Reply> {
 <div class="col" data-show="tab=guided"><div class="muted t12">It asks you questions in a chat, like an interview, then shows the design.</div><div>{}</div></div>
 <div class="col" data-show="tab=tpl"><div class="muted t12">Pick a starting point. You can edit the text before designing.</div><div class="row g12" style="align-items:stretch">{}</div></div><div>{}</div>"#,
             seg_field("size", &creator::SIZES, "small"),
-            each(db::TOOLS, |(k, l)| check("need", l, tools.split(',').any(|x| x == k)).value(k).into_html()), group_picker(0).sty("max-width:300px"),
+            each(db::TOOLS, |(k, l)| check("need", l, false).value(k).into_html()), group_picker(0).sty("max-width:300px"),
             seg_field("tab", &[("desc", "Describe it"), ("tpl", "Templates"), ("guided", "Guided (questions)")], "desc"),
             area("text", "", &text).a("aria-label", "What the team should do").a("rows", "5").ph("What work it should do, for whom, what it must never do without you. e.g. I'm the HR manager at a 300-person plant. I want help with hiring."), pics("studio"),
             btn("Rewrite with AI", "auto_fix_high").outline().post("/do/create/rewrite").tip("Turns your words into a clear brief: goal, steps, tools, output, what needs your OK, open questions"),
             btn("Undo rewrite", "undo").cls("flat dim").post("/do/create/unwrite"), btn("Design my team", "auto_awesome").post("/do/create/go/describe"), btn("Start", "forum").post("/do/create/go/guided"),
             each(creator::TEMPLATES.iter().enumerate(), |(i, (name, ic, text))| h!(
-                r#"<div class="panel link hov col g4 p12" style="width:256px" data-post="/do/create/template/{}"><div class="row nw">{}<span class="b">{}</span></div><div class="muted t12">{}…</div></div>"#, i, icon(ic, 22, "#6E7BFF"), name, head(text, 110)
+                r#"<div class="panel link hov col g4 p12" style="width:256px" data-post="/do/create/template/{}"><div class="row nw">{}<span class="b">{}</span></div><div class="muted t12">{}…</div></div>"#, i, icon(ic, 22, "var(--ink2)"), name, head(text, 110)
             )),
             btn("Back", "").flat().post("/do/create/step/1")
         )),
@@ -81,11 +82,11 @@ fn recent() -> Html {
             r#"<div class="col">{}<div class="panel">{}</div></div>"#,
             eyebrow("Recent designs"),
             each(&rows, |c| h!(
-                r#"<div class="row nw g12" style="padding:8px 16px;border-bottom:1px solid #1E242E"><span class="mono muted t12">#{}</span><span class="sb t13 trunc" title="{}">{}</span>{}<span class="sp"></span>{}{}</div>"#,
+                r#"<div class="row nw g12" style="padding:8px 16px;border-bottom:1px solid var(--line)"><span class="mono muted t12">#{}</span><span class="sb t13 trunc" title="{}">{}</span>{}<span class="sp"></span>{}{}</div>"#,
                 c.id(),
                 c.s("folder"),
                 name_of(c.s("folder")),
-                tag(if c.i("team_id") > 0 { "built" } else { c.s("status") }, "#1E242E", "#B8C0CC"),
+                tag(if c.i("team_id") > 0 { "built" } else { c.s("status") }, "var(--hover)", "var(--ink2)"),
                 btn("Open", "").cls("flat small").go(format!("/create/{}", c.id())),
                 ibtn("close", "Remove from this list (the folder and any built team stay)").cls("small").post(format!("/do/create/forget/{}", c.id()))
             ))
@@ -105,7 +106,7 @@ fn talk(c: &db::Row) -> Html {
             }
             h!(
                 r#"<div class="panel p12" style="{}"><div class="b t14">{}</div>{}</div>"#,
-                if who == "You" { "background:#13233A" } else { "" },
+                if who == "You" { "background:var(--hover)" } else { "" },
                 who,
                 markdown(&images::show(&text))
             )
@@ -125,7 +126,7 @@ pub fn page(id: i64, _: &Form) -> Res<Reply> {
         "",
         2,
         h!(
-            r#"<div><h1 class="b t24">Create a new team</h1><div class="muted t12 any">{}</div></div>{}<div data-form><div class="shots"></div><div class="row nw low">{}{}{}{}</div></div><div id="review" data-root="/part/create/review/{}" data-every="2">{}</div>"#,
+            r#"<div><h1>Create a new team</h1><div class="muted t12 any">{}</div></div>{}<div data-form><div class="shots"></div><div class="row nw low">{}{}{}{}</div></div><div id="review" data-root="/part/create/review/{}" data-every="2">{}</div>"#,
             c.s("folder"),
             live("talk", talk(&c)),
             area("text", "Your answer, or a change you want", "").cls("grow"),
@@ -170,7 +171,7 @@ const LISTS: [(&str, &str); 5] = [
 fn review(c: &db::Row) -> Html {
     if c.s("status") == "done" {
         return h!(
-            r#"<div class="panel col p16" style="background:#11291F;border-color:#1F5A41"><div class="b">Your team is ready.</div><div>{}</div></div>"#,
+            r#"<div class="panel col p16" style="background:var(--okbg);border-color:var(--line)"><div class="b">Your team is ready.</div><div>{}</div></div>"#,
             btn("Open the team", "groups").go(format!("/team/{}", c.i("team_id")))
         );
     }
@@ -190,9 +191,9 @@ fn review(c: &db::Row) -> Html {
             each(a["skills"].as_array().into_iter().flatten().enumerate(), |(j, s)| {
                 let have = !work::text(&s["id"]).is_empty();
                 h!(
-                    r#"<span class="tag" style="background:#1C2430;color:#fff;gap:4px" title="{}">{}{}{}</span>"#,
+                    r#"<span class="tag" style="background:var(--hover);color:var(--ink);gap:4px" title="{}">{}{}{}</span>"#,
                     if have { "In your library, passed the security check" } else { "Downloaded and scanned during the build. Left out if it fails" },
-                    if have { icon("shield", 14, "#3DD68C") } else { icon("download", 14, "#8B94A3") },
+                    if have { icon("shield", 14, "var(--ok)") } else { icon("download", 14, "var(--mut)") },
                     work::text(&s["name"]),
                     ibtn("close", "Leave this skill out").cls("small").post(format!("/do/create/unskill/{id}/{i}/{j}"))
                 )
@@ -206,7 +207,7 @@ fn review(c: &db::Row) -> Html {
         input("team_name", "Team name", &t("team_name")).sty("width:384px;max-width:100%"),
         t("summary"),
         when(d["fit"]["team_needed"] == false, || h!(
-            r#"<div style="background:#2A1E0E;border-radius:8px;padding:10px 14px"><div class="b warn">You may not need a team for this</div><div class="t14">{} {}</div><div class="muted t12">You can still build it if you prefer.</div></div>"#,
+            r#"<div style="background:var(--askbg);border-radius:8px;padding:10px 14px"><div class="b warn">You may not need a team for this</div><div class="t14">{} {}</div><div class="muted t12">You can still build it if you prefer.</div></div>"#,
             work::text(&d["fit"]["why"]),
             work::text(&d["fit"]["instead"])
         )),
@@ -230,7 +231,7 @@ fn review(c: &db::Row) -> Html {
             "Trust this folder in Claude Code (needed so the team's permission rules work; same as accepting Claude Code's trust dialog)",
             d["trust"] != false
         ),
-        btn("Build this team", "construction").cls("green").post(format!("/do/create/build/{id}"))
+        btn("Build this team", "construction").post(format!("/do/create/build/{id}"))
     )
 }
 
@@ -310,7 +311,7 @@ pub fn dlg(p: &[&str], r: &Form) -> Res<Reply> {
                             c.id(),
                             quote(&x.id, "")
                         )),
-                        sk::score_badge(&x.result, if x.blocked.is_empty() { "#3DD68C" } else { "#F87171" }),
+                        sk::score_badge(&x.result, if x.blocked.is_empty() { "var(--ok)" } else { "var(--bad)" }),
                         x.name,
                         x.why,
                         if x.why.is_empty() { &x.source } else { &x.why }
@@ -339,6 +340,7 @@ pub fn act(p: &[&str], r: &Form) -> Res<Do> {
     let again = |id: i64| Do::new().root("review", format!("/part/create/review/{id}"));
     match p {
         ["idea", i] => Ok(d.go(format!("/create?idea={}", super::id(i)))),
+        ["ready", i] => ready::act(i, r),
         ["next"] => {
             new_folder(r)?;
             Ok(d.set("step", "2"))

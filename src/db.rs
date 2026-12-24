@@ -390,15 +390,7 @@ pub fn add_fact(team_id: i64, line: &str) {
 pub const TOOLS: [(&str, &str); 3] = [("jira", "Jira tickets"), ("git", "Git"), ("chrome", "Chrome browser")];
 
 /// Studio settings: (key, default). Read where they are used, so a change counts at once.
-const PREFS: [(&str, &str); 7] = [
-    ("max_parallel", "2"),
-    ("run_minutes", "30"),
-    ("max_decisions", "3"),
-    ("hint_model", "haiku"),
-    ("daily_tokens", "0"),
-    ("new_tools", ""),
-    ("new_lead_model", ""),
-];
+const PREFS: [(&str, &str); 4] = [("max_parallel", "2"), ("run_minutes", "30"), ("daily_tokens", "0"), ("min_stars", "20000")];
 
 pub fn pref(key: &str) -> String {
     let d = PREFS.iter().find(|(k, _)| *k == key).map_or("", |(_, d)| d);

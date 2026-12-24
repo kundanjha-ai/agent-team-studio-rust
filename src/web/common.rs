@@ -18,15 +18,32 @@ pub const COLS: [(&str, &str); 7] = [
 /// A status' colour.
 pub fn color(status: &str) -> &'static str {
     match status {
-        "running" => "#6E7BFF",
-        "review" => "#C79BFF",
-        "needs_you" => "#FFB547",
-        "done" => "#3DD68C",
-        "approved" => "#2DD4BF",
-        "stopped" => "#FF6B6B",
-        "cancelled" => "#5B6473",
-        _ => "#8B94A3",
+        "running" => "var(--run)",
+        "review" => "var(--pnk)",
+        "needs_you" => "var(--ask)",
+        "done" => "var(--ok)",
+        "approved" => "var(--ok)",
+        "stopped" => "var(--bad)",
+        "cancelled" => "var(--faint)",
+        _ => "var(--mut)",
     }
+}
+
+/// The same colour as a class, for a .tint tile.
+pub fn tint(status: &str) -> &'static str {
+    color(status).trim_start_matches("var(--").trim_end_matches(')')
+}
+
+const HUES: [&str; 5] = ["vio", "cyn", "pnk", "ok", "run"]; // not amber or red: those always ask for attention
+
+/// A team keeps its own colour everywhere.
+pub fn team_hue(id: i64) -> &'static str {
+    HUES[id.rem_euclid(5) as usize]
+}
+
+/// A team's first letter in its colour.
+pub fn team_mark(id: i64, name: &str, size: i64) -> Html {
+    face(team_hue(id), size, "", &name.chars().take(1).collect::<String>().to_uppercase())
 }
 
 pub fn plain(status: &str) -> String {
@@ -35,44 +52,28 @@ pub fn plain(status: &str) -> String {
 
 pub fn prio(p: &str) -> (&'static str, &'static str) {
     match p {
-        "highest" => ("keyboard_double_arrow_up", "#F87171"),
-        "high" => ("keyboard_arrow_up", "#FFB547"),
-        "low" => ("keyboard_arrow_down", "#6FD0F2"),
-        "lowest" => ("keyboard_double_arrow_down", "#6E9BFF"),
-        _ => ("drag_handle", "#8B94A3"),
+        "highest" => ("keyboard_double_arrow_up", "var(--bad)"),
+        "high" => ("keyboard_arrow_up", "var(--ink)"),
+        "low" => ("keyboard_arrow_down", "var(--ink2)"),
+        "lowest" => ("keyboard_double_arrow_down", "var(--ink2)"),
+        _ => ("drag_handle", "var(--mut)"),
     }
 }
 
 /// How far a request is: background and text colour of its label.
 pub fn rollup_tag(label: &str) -> Html {
     let (bg, fg) = match label {
-        "Stopped" => ("#2A1414", "#FF6B6B"),
-        "Needs you" => ("#2A1E0E", "#FFB547"),
-        "Done" => ("#11291F", "#3DD68C"),
-        "In progress" => ("#13233A", "#7FB0FF"),
-        "Lead is planning" => ("#1E2346", "#A9B1FF"),
-        _ => ("#1A1F28", "#B8C0CC"),
+        "Stopped" => ("var(--badbg)", "var(--bad)"),
+        "Needs you" => ("var(--askbg)", "var(--ask)"),
+        "Done" => ("var(--okbg)", "var(--ok)"),
+        "In progress" => ("var(--runbg)", "var(--run)"),
+        "Lead is planning" => ("var(--cynbg)", "var(--cyn)"),
+        _ => ("var(--hover)", "var(--ink2)"),
     };
     tag(label, bg, fg)
 }
 
-/// Agent avatar colours, picked by name so each agent keeps its colour everywhere.
-const AV: [(&str, &str); 8] = [
-    ("#2B2F5C", "#A9B1FF"),
-    ("#123A2B", "#5FE0A6"),
-    ("#3A2416", "#FFB07A"),
-    ("#13313F", "#6FD0F2"),
-    ("#3A3214", "#F2D06F"),
-    ("#2F2440", "#D3A8FF"),
-    ("#3A1A24", "#FF9BB5"),
-    ("#1F3320", "#A6E37A"),
-];
-
-pub fn av_colors(name: &str) -> (&'static str, &'static str) {
-    if name == "lead" { AV[0] } else { AV[1 + name.chars().map(|c| c as usize).sum::<usize>() % (AV.len() - 1)] }
-}
-
-fn initials(name: &str) -> String {
+pub fn initials(name: &str) -> String {
     if name == "lead" {
         return "LD".into();
     }
@@ -81,21 +82,31 @@ fn initials(name: &str) -> String {
     w.first().into_iter().chain(next).collect::<String>().to_uppercase()
 }
 
-pub fn avatar(name: &str, size: i64, dot: &str, shown: &str) -> Html {
-    let (bg, fg) = av_colors(name);
+/// Letters in a coloured square, with a small dot if someone works.
+pub fn face(hue: &str, size: i64, dot: &str, letters: &str) -> Html {
     h!(
-        r#"<div class="av" aria-hidden="true" style="width:{}px;height:{}px;background:{};color:{};font-size:{}px">{}{}</div>"#,
+        r#"<div class="av tint {}" aria-hidden="true" style="width:{}px;height:{}px;font-size:{}px">{}{}</div>"#,
+        hue,
         size,
         size,
-        bg,
-        fg,
         (size / 3).max(10),
-        initials(if shown.is_empty() { name } else { shown }),
+        letters,
         when(!dot.is_empty(), || h!(
-            r#"<span style="position:absolute;right:-2px;bottom:-2px;width:10px;height:10px;border-radius:50%;border:2px solid #12171E;background:{}"></span>"#,
+            r#"<span style="position:absolute;right:-2px;bottom:-2px;width:10px;height:10px;border-radius:50%;border:2px solid var(--card);background:{}"></span>"#,
             dot
         ))
     )
+}
+
+/// An agent keeps its own colour too, picked from its name.
+pub fn avatar(name: &str, size: i64, dot: &str, shown: &str) -> Html {
+    let hue = if name == "anyone" { "mut" } else { HUES[name.bytes().map(usize::from).sum::<usize>() % 5] };
+    face(hue, size, dot, &initials(if shown.is_empty() { name } else { shown }))
+}
+
+/// A team's dot: full = running, a ring = paused.
+pub fn run_dot(on: bool) -> Html {
+    if on { dot("var(--ok)") } else { Html(r#"<span class="dot off"></span>"#.into()) }
 }
 
 /// A square with an icon in it.
@@ -148,11 +159,11 @@ pub fn ago(ts: f64) -> String {
 pub fn ctx_bar(ctx: i64, window: i64) -> Html {
     let pct = if ctx > 0 { (100 * ctx / window.max(1)).min(100) } else { 0 };
     let c = if pct < 60 {
-        "#3DD68C"
+        "var(--ink2)"
     } else if pct < 85 {
-        "#FFB547"
+        "var(--ask)"
     } else {
-        "#F87171"
+        "var(--bad)"
     };
     let text = if ctx > 0 { format!("{} of {} · {pct}%", fmt(ctx), fmt(window)) } else { "starting…".into() };
     h!(
@@ -168,13 +179,13 @@ pub fn status_badge(x: &Row) -> Html {
     let (text, bg, fg, pulse) = match x.s("status") {
         "running" => {
             let t = engine::info(&x.id().to_string()).map_or("working".into(), |i| format!("working {}m", (now() - i.since) as i64 / 60));
-            (t, "#123A4A", "#5FD4F4", true)
+            (t, "var(--runbg)", "var(--run)", true)
         }
-        "review" => ("in review".into(), "#2A1F40", "#C49BFF", true),
-        "needs_you" => ("needs you".into(), "#3A2A10", "#FFB547", false),
-        _ if paused => ("paused".to_string(), "#3A2A10", "#FFB547", false),
-        "stopped" => ("not finished".into(), "#2A1414", "#FF6B6B", false),
-        "approved" => ("approved".into(), "#10331F", "#3DD68C", false),
+        "review" => ("in review".into(), "var(--pnkbg)", "var(--pnk)", true),
+        "needs_you" => ("needs you".into(), "var(--askbg)", "var(--ask)", false),
+        _ if paused => ("paused".to_string(), "var(--hover)", "var(--ink2)", false),
+        "stopped" => ("not finished".into(), "var(--badbg)", "var(--bad)", false),
+        "approved" => ("approved".into(), "var(--okbg)", "var(--ok)", false),
         _ => return Html::default(),
     };
     h!(r#"<span class="lbadge no-shrink {}" style="background:{};color:{}">{}</span>"#, if pulse { "pulse" } else { "" }, bg, fg, text)
@@ -192,7 +203,7 @@ pub fn family_rows(tid: i64, fam: &[(usize, Row)]) -> Html {
             dot(color(k.s("status"))),
             k.id(),
             title_of(k),
-            when(k.s("origin").starts_with("teammate:"), || tag("teammate question", "#1E1830", "#C79BFF")),
+            when(k.s("origin").starts_with("teammate:"), || tag("teammate question", "var(--hover)", "var(--ink2)")),
             avatar(if k.s("owner").is_empty() { "anyone" } else { k.s("owner") }, 22, "", if k.s("owner").is_empty() { "?" } else { &who }),
             who,
             plain(k.s("status"))
@@ -233,9 +244,8 @@ pub fn token_label(ids: &[i64], running: bool) -> Html {
     let n = work::used(ids) + live;
     when(n > 0 || running, || {
         h!(
-            r#"<span class="mono no-shrink t11" style="color:{}" title="Claude tokens used by this task: work, planning and reviews">{}{} tokens</span>"#,
-            if live > 0 { "#3DD68C" } else { "#8B94A3" },
-            if running { "⚡ " } else { "" },
+            r#"<span class="mono no-shrink t11" style="color:{}" title="Claude tokens used by this task: work, planning and reviews">{} tokens</span>"#,
+            if live > 0 { "var(--run)" } else { "var(--mut)" },
             fmt(n)
         )
     })
@@ -300,20 +310,8 @@ pub fn eyebrow(text: &str) -> Html {
     h!(r#"<div class="eyebrow">{}</div>"#, text)
 }
 
-/// The start of a team that has none: its colour is the first letter's box.
-pub fn letter(name: &str, size: i64) -> Html {
-    h!(
-        r#"<div class="av" aria-hidden="true" style="width:{}px;height:{}px;border-radius:{}px;background:#2B2F5C;color:#A9B1FF;font-size:{}px">{}</div>"#,
-        size,
-        size,
-        size * 10 / 44,
-        size * 2 / 5,
-        name.chars().next().unwrap_or('?').to_uppercase().to_string()
-    )
-}
-
 pub fn running_pill(on: bool) -> Html {
-    let (bg, fg, d, t) = if on { ("#11291F", "#3DD68C", "#3DD68C", "Running") } else { ("#1E242E", "#B8C0CC", "#8B94A3", "Paused") };
+    let (bg, fg, d, t) = if on { ("var(--hover)", "var(--ink)", "var(--run)", "Running") } else { ("var(--hover)", "var(--ink2)", "var(--mut)", "Paused") };
     h!(
         r#"<span class="pill no-shrink" style="background:{};color:{}"><span class="dot" style="width:6px;height:6px;background:{}"></span>{}</span>"#,
         bg,
@@ -426,7 +424,7 @@ pub fn git_bar(r: &Form) -> Html {
         let Ok((url, _)) = clone::read_link(r.s("link")) else { return Html::default() };
         let (name, help) = clone::host_of(&url);
         let text = if name.is_empty() { help.to_string() } else { format!("{} on {help}", clone::project_name(&url)) };
-        return h!(r#"<div class="row nw top">{}<div class="t12 tx2 any">{}</div></div>"#, icon("cloud_done", 18, "#AAB4FF"), text);
+        return h!(r#"<div class="row nw top">{}<div class="t12 tx2 any">{}</div></div>"#, icon("cloud_done", 18, "var(--ink2)"), text);
     }
     let f = r.path("workdir");
     if f.is_empty() {
@@ -477,7 +475,7 @@ pub fn folder_dlg(r: &Form) -> Res<Reply> {
         Some(Copying { done: Some(Ok((folder, notes))), .. }) => h!(
             r#"<div class="row nw">{}<h2>{} is on this PC</h2></div><div class="mono t12 tx2 any">{}</div><div class="t14">Choose the branch your team should work on:</div>
 <input type="hidden" name="workdir" value="{}">{}{}<div class="row right">{}</div>"#,
-            icon("check_circle", 26, "#3DD68C"),
+            icon("check_circle", 26, "var(--ok)"),
             name_of(&folder),
             folder.to_string_lossy().into_owned(),
             folder.to_string_lossy().into_owned(),
@@ -564,8 +562,8 @@ pub fn stuck_banner(tid: i64, id: i64) -> Html {
     let rows: Vec<_> = work::stuck(now()).into_iter().filter(|(t, ..)| (tid == 0 || t.i("team_id") == tid) && (id == 0 || t.id() == id)).collect();
     when(!rows.is_empty(), || {
         h!(
-            r#"<div class="panel col" style="padding:12px 16px;border-color:#6B5418;background:#221C0E"><div class="row nw">{}<span class="sb">{}</span></div>{}<div class="muted t12">A long build or flash shows nothing until it ends: if that was the last step, it may still be working.</div></div>"#,
-            icon("hourglass_disabled", 20, "#FFB547"),
+            r#"<div class="panel col" style="padding:12px 16px;background:var(--askbg)"><div class="row nw">{}<span class="sb">{}</span></div>{}<div class="muted t12">A long build or flash shows nothing until it ends: if that was the last step, it may still be working.</div></div>"#,
+            icon("hourglass_disabled", 20, "var(--ask)"),
             if id > 0 { "This task looks stuck".to_string() } else { format!("{} task(s) look stuck", rows.len()) },
             each(rows.iter().take(6), |(t, mins, last)| h!(
                 r#"<div class="row nw"><div class="col g0 grow">{}<div class="tx2 t12 any">No activity for {} min{}</div></div>{}{}</div>"#,
@@ -573,10 +571,7 @@ pub fn stuck_banner(tid: i64, id: i64) -> Html {
                 *mins,
                 if last.is_empty() { String::new() } else { format!(" · last: {last}") },
                 when(id == 0, || btn("Open", "").flat().go(format!("/task/{}", t.id())).into_html()),
-                btn("Restart", "restart_alt")
-                    .cls("orange")
-                    .post(format!("/do/task/restart/{}", t.id()))
-                    .tip("Stops the agent and starts the task again from the beginning")
+                btn("Restart", "restart_alt").post(format!("/do/task/restart/{}", t.id())).tip("Stops the agent and starts the task again from the beginning")
             ))
         )
     })

@@ -57,7 +57,7 @@ pub fn review(rid: i64) {
  "why": "what happened here that shows it"}]}"#
         ),
         plan: true,
-        model: db::pref("hint_model"), // the cheap hint model from Studio settings
+        model: crate::auto::HINT_MODEL.into(),
         key: format!("lessons-{rid}"),
         ..Default::default()
     });

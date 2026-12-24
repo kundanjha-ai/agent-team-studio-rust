@@ -14,6 +14,20 @@ If the window doesn't appear, run `start.bat --browser` from PowerShell and open
 
 ## 2. Create your first AI team
 
+**The quick way:** click **New team**, choose **Use a ready-made team** and press **Look at this team** on a card. There are teams for software (web, mobile,
+Flutter, React, Angular, backend, firmware, QA, DevOps, data, AI, security, design, requirements) and for business (HR, plant, sales, support, finance,
+research, marketing).
+
+- The page shows the whole team before anything is created: what it solves, what you give and get, every agent with its tools, skills and model, how they work
+  together, what it may do without asking, and what the reviewer checks.
+- You can change it there: who is in it, each AI model, extra instructions, and if you approve every task yourself. The lead, the reviewer and the reviewer's
+  read-only rights always stay. So do the rules against pushing, merging and reading `.env` files.
+- **Create team** makes it in seconds and uses no tokens. Its **Tests** tab already has one sample job: press **Run tests** to see how well the team does it
+  (this uses tokens).
+- Start small. Each extra teammate who takes part in a job adds about two AI runs: the work and its review.
+
+**A team designed for you:**
+
 1. Click **New team** in the left menu. **Create a new team** is already chosen.
    No idea what to ask for? **Suggest a team** reads your Studio work, Claude Code messages and memory, and proposes teams.
 2. **Step 1, the folder:** type a short name, for example `HR_Team`.
@@ -36,7 +50,7 @@ If the window doesn't appear, run `start.bat --browser` from PowerShell and open
    click it to look in, or to open the team when it is ready.
 
 The design suggests useful skills for each role. For example, developers get test-first skills and writers get PDF skills.
-Online skills only come from GitHub projects with 20,000+ stars. Under each skill, **Team** (tab) shows where it came from.
+Online skills only come from GitHub projects with 20,000+ stars (you can change the number in Studio settings). Under each skill, **Team** (tab) shows where it came from.
 Before any skill is added, the app scans it with NVIDIA SkillSpector. A risk score over 50 or a CRITICAL finding means
 it is not installed, and the app tells you why. Skills the Agent Creator writes are scanned too.
 
@@ -78,15 +92,15 @@ On the team screen:
   each and in which order: **Approve**, **Request changes** (write what should change; up to 3 times) or **Reject**.
   Typing "ok" in the reply box approves; anything else is sent back as a change. Teams with auto-approval skip this.
 - **Where tokens go:** the team's Usage window splits tokens by phase (planning, work, review, sign-off, chat…), by model and by agent, lists the costliest requests, and shows cached reads apart (cheap, never counted in budgets). Home has a pipeline strip (To do → Planning → Plan review → Working → Review → Needs you → Done) with how many agents are busy, and a request page shows what is happening now and what it has cost so far. Runs from before this version have no phase or model.
-- **Run review and lessons:** a finished request can get a short review (what went well, problems) from the cheap hint model, with up to 3 suggested rules. Apply writes a rule under "Lessons learned" in the agent's file (or the team's CLAUDE.md) and keeps the old file, so Undo puts it back; Mark done and Dismiss change nothing. Press Review this run on a finished request, or turn on "Review every finished request" in team Settings (off by default; about one small call per request). All lessons are on the Team tab → Lessons.
+- **Run review and lessons:** a finished request can get a short review (what went well, problems) from the cheapest model, with up to 3 suggested rules. Apply writes a rule under "Lessons learned" in the agent's file (or the team's CLAUDE.md) and keeps the old file, so Undo puts it back; Mark done and Dismiss change nothing. Press Review this run on a finished request, or turn on "Review every finished request" in team Settings (off by default; about one small call per request). All lessons are on the Team tab → Lessons.
 - **Schedules** (sidebar): repeat a request for a team's lead, or the team's tests, on chosen days between a start and a stop time. At the start time a paused team is started and the request made; at the stop time the team is paused again (only if the schedule started it) or the tests are stopped. Each has Run now / Stop now, Pause and a weekly token estimate, plus Pause all. They run only while the Studio is open; a time missed while it was closed runs once. A new run is skipped while the last one is unfinished or the team is over budget.
   The list is a table (schedule, when, next run, last run, actions, on/off) with filter chips (All · Running · Active · Paused). Every start, skip, stop and failure is kept: the Last run column counts the last 7 days and Recent runs opens the history.
   The **Job catalog** tab has 8 ready-made jobs (Jira bugs, team tests, nightly build, code review, test gaps, release notes, security check, stale branches): Add schedule opens the form filled in, to change before saving.
   **Options** per schedule (form step 3, task schedules): the lead's plan (team setting, approve automatically, or always ask you), the lead's model for planning, a token limit per run (the request and its tasks are paused when they pass it), and wait for budget (if a budget is reached at the start time, it starts once there is budget again, until the stop time). Set options show as chips in the table.
 - **Stopping work**: **Pause** on a task (its page or card menu) stops its agent now, with the tasks made from it, and keeps them in To do as paused until you press **Resume** (the agent starts the task again; commits already made stay). **Stop all now** on the team page pauses the team and every working task at once; Pause team only stops new work from starting. **Cancel task** asks first.
-- **Activity** (team tab): each agent's state right now (working or idle), what it is doing with a link to the task, the last thing it did, time in the run, live tokens, model and a context-fill bar (green under 60%, amber under 85%, red above). Idle agents show their last task. Updates every 3 s and uses no tokens.
+- **Activity** (team tab): each agent's state right now (working or idle), what it is doing with a link to the task, the last thing it did, time in the run, live tokens, model and a context-fill bar (grey under 60%, amber under 85%, red above). Idle agents show their last task. Updates every 3 s and uses no tokens.
 - **Parallel review** (team Settings, off by default): each finished task is reviewed by the reviewer, a tester and a security check at the same time (a teammate named for it, else the reviewer agent with that brief; the security check can only read). All must approve; any change asked sends it back. About 2-3x the review tokens.
-- **Team tabs:** Workspace · Tasks · Pipeline (Lanes, Map) · Activity (with Usage & cost) · Jira tickets · Tests · Team (members, skills, security, Meetings) · Settings. Task chips look the same everywhere: a status-coloured edge and one badge (working Nm, in review, needs you, paused, approved).
+- **Team tabs:** Workspace · Tasks · Pipeline (Lanes, Map) · Activity (with Usage & cost) · Jira tickets · Tests · Team (members, skills, security, Meetings) · Settings. Task chips look the same everywhere: one badge (working Nm, in review, needs you, paused, approved).
 - **Looks stuck:** a task that has shown no activity (no log line, no token use) for 20 minutes gets a warning on
   Home, its team page and the task, with **Restart** (stops the agent and starts the task again; commits on its branch
   stay). A long build or flash prints nothing until it ends, so check the last step before restarting.
@@ -126,6 +140,9 @@ On the team screen:
 - **Run several tasks together:** on the board or the Tasks tab, tick waiting tasks (Ctrl+click adds one, Shift+click takes all
   in between), then **Assign to** or **Run together**. Only those tasks run, even if the team is paused. **Check overlap first**
   finds tasks that share work and does them in one run; you see the groups before anything starts.
+- **Home:** what waits for you comes first, then **Working now** (every agent's current step, time and tokens), all work by stage, and your teams by group.
+- **Themes:** Aurora (dark), Ocean, Honey and Canvas, in **Studio settings**. The Studio remembers your choice. In every theme amber means it waits for you,
+  green means done or running, and each team keeps its own colour.
 - **Live tokens:** the sidebar, the cards, the Tasks tab and the task page count up while agents work. The count is exact at the end
   of every Claude message and an estimate in between. Cached text that Claude reads again is not counted.
 - **Skill library** (in the sidebar): skills already downloaded and security-checked on this PC, each with its shield and score.
@@ -143,6 +160,8 @@ On the team screen:
   and on a group show the highest risk score and what is required. Open a skill to
   change it, or press **Keep it** if it failed and you accept that. A new skill is scanned first and you can read it; the
   team only changes when you press **Replace**.
+- **Health check** (Team tab, at the top): looks at the team's files and shows what is unsafe, costly or weak, and what to do about it. For example:
+  nobody checks the work, two teammates do the same job, or agents may run any command. It is free and changes nothing.
 - **Settings:** the lead's model (Sonnet is a good balance), who gives final approval, and a token budget.
 - **Tests** (team tab): prove the team does its job before you trust it. Write what good work means, the critical mistakes and
   a pass mark, then add 5 to 10 real past jobs with the right result (or press **Save as test** on a finished task).
@@ -178,6 +197,9 @@ On the team screen:
   branches and last commit: pick another branch to switch, and press **Get latest** for everyone's new commits. Switching is
   refused while files are not committed or a task is working in that folder.
 - **Your data is saved on your PC.** Tasks and chats are saved in `data/studio.db`, which is created on first start.
+- **Backup:** Studio settings → **Back up now** saves the database and each team's agents, skills and rules in `data/backups/studio-<date>`. The documents
+  your teams made are not in it. To go back: close the Studio, copy `studio.db` from the backup into `data`, and copy the files of a team from
+  `teams` into that team's folder.
 - **Pictures:** paste one with Ctrl+V or press **Add image** in chats, replies, and task, project and team descriptions (PNG, JPG, GIF, WebP, up to 20 MB). They are kept in `data/uploads`, which Git ignores.
 
 ## Troubleshooting
@@ -194,4 +216,4 @@ On the team screen:
 | A task says Claude Code "doesn't trust this folder" | Open it and press **Trust this folder and retry**. This is the same as accepting Claude Code's trust dialog. When you build a team, the **Trust this folder** box does this for you |
 | The creator says it can't write to `.claude` or asks you to copy files | Not needed any more: press **Build this team**. The app installs the files into `.claude/` itself and checks them |
 | A skill "was not installed: risk score…" | It failed the security check. This can be a false alarm: Anthropic's own `docx` and `pptx` skills score over 50 because their scripts delete old output files and start other programs |
-| GitHub skill search finds nothing | Check your internet. Only skills from 20K+ star repos are shown |
+| GitHub skill search finds nothing | Check your internet. Or choose a lower number of stars in Studio settings |

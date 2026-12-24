@@ -8,6 +8,10 @@ use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::sync::{LazyLock, Mutex};
 
+/// After this many decisions by the lead in one task, it comes to you.
+const MAX_DECISIONS: i64 = 3;
+/// Short hints and reviews: the cheapest model is enough.
+pub const HINT_MODEL: &str = "haiku";
 /// teams.auto_approve: 0 off, 1 the lead approves (with the limits below), 2 hard: never asks you.
 pub const HARD: i64 = 2;
 pub const HARD_MAX: i64 = 8; // hard: after this many lead decisions on one task it is stopped, not finished
@@ -63,7 +67,7 @@ pub fn sweep() {
             if let Err(e) = guarded(|| decide(id)).and_then(|r| r) {
                 let _ = guarded(|| {
                     db::log(&format!("Auto-approval error: {e}"), id);
-                    set_task(id, &[("auto_n", &db::pref_n("max_decisions").to_string())]); // leave it to you
+                    set_task(id, &[("auto_n", &MAX_DECISIONS.to_string())]); // leave it to you
                 });
             }
             lock(&DECIDING).remove(&id);
@@ -81,7 +85,7 @@ pub fn lead_takes(t: &Row, level: i64) -> bool {
     if level < HARD && pending(t).iter().any(|p| engine::whole_tool(p)) {
         return false; // it would allow every use of that tool
     }
-    level >= HARD || (t.i("auto_n") < db::pref_n("max_decisions") && !skipped(t.s("reason")))
+    level >= HARD || (t.i("auto_n") < MAX_DECISIONS && !skipped(t.s("reason")))
 }
 
 /// Stopped is not done: tasks that wait for this one don't start. A reply, or Move to To do, starts it again.
@@ -246,7 +250,7 @@ pub fn decide(id: i64) -> Res<()> {
             "lead",
         );
     }
-    set_task(id, &[("auto_n", &db::pref_n("max_decisions").to_string())]); // escalate: it stays with you
+    set_task(id, &[("auto_n", &MAX_DECISIONS.to_string())]); // escalate: it stays with you
     let w = [why.as_str(), &r.error, "no clear decision"].into_iter().find(|s| !s.is_empty()).unwrap_or("").to_string();
     db::log(&format!("Lead passed this to you: {}", head(&w, 300)), id);
     Ok(())
@@ -328,7 +332,7 @@ pub fn suggest(id: i64) {
             asked(&t, &pend)
         ),
         plan: true,
-        model: db::pref("hint_model"),
+        model: HINT_MODEL.into(),
         key: format!("suggest-{id}"),
         dirs: vec![t.s("workdir").into()],
         ..Default::default()

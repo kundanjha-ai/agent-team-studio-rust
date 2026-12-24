@@ -1,5 +1,5 @@
-//! Skills for agents: a vetted library (20K+ star repos), default skills by role, and a GitHub finder. Every skill comes
-//! from a GitHub repo with at least MIN_STARS stars, checked live before install, and must pass the check in scan.rs.
+//! Skills for agents: a vetted library (well-known repos), default skills by role, and a GitHub finder. Every skill comes
+//! from a GitHub repo with at least min_stars() stars, checked live before install, and must pass the check in scan.rs.
 use crate::engine::{self, Run};
 use crate::{db, scan, team as T, util::*, work};
 use serde_json::{Value, json};
@@ -7,7 +7,10 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex};
 
-pub const MIN_STARS: i64 = 20_000;
+/// Fewest GitHub stars a repo needs (Studio settings). The security check does not depend on it.
+pub fn min_stars() -> i64 {
+    db::pref_n("min_stars").max(0)
+}
 
 pub struct Known {
     pub id: &'static str,
@@ -142,20 +145,20 @@ fn tree(repo: &str, branch: &str) -> Res<Tree> {
 
 // ---------- trending ----------
 
-/// {at, repos: [{repo, about, stars, per_day}]}: repos with skills and MIN_STARS+ stars. Kept for a day; uses no tokens.
+/// {at, repos: [{repo, about, stars, per_day}]}: repos with skills and min_stars()+ stars. Kept for a day; uses no tokens.
 /// ponytail: GitHub has no API for its Trending page, so "rising" is the average number of stars per day since the start
 pub fn trending(refresh: bool) -> Res<Value> {
     let old = trending_saved();
     if old.is_object() && !refresh && now() - old["at"].as_f64().unwrap_or(0.0) < 86400.0 {
         return Ok(old);
     }
-    let mut rows = BTreeMap::new();
+    let (min, mut rows) = (min_stars(), BTreeMap::new());
     for t in ["topic:claude-skills", "topic:agent-skills", "agent skills in:name,description"] {
-        let find = quote(&format!("{t} stars:>={MIN_STARS} archived:false"), "");
+        let find = quote(&format!("{t} stars:>={min} archived:false"), "");
         let d = get_json(&format!("https://api.github.com/search/repositories?per_page=60&sort=stars&q={find}"))?;
         for r in d["items"].as_array().into_iter().flatten() {
             let (name, stars) = (r["full_name"].as_str().unwrap_or(""), r["stargazers_count"].as_i64().unwrap_or(0));
-            if stars < MIN_STARS || !is_repo(name) {
+            if stars < min || !is_repo(name) {
                 continue;
             }
             let born = chrono::DateTime::parse_from_rfc3339(r["created_at"].as_str().unwrap_or("")).map_or(0, |d| d.timestamp());
@@ -218,10 +221,10 @@ fn folder_of(path: &str) -> String {
 }
 
 fn enough(repo: &str, i: &Info) -> Res<()> {
-    if i.stars >= MIN_STARS {
+    if i.stars >= min_stars() {
         return Ok(());
     }
-    Err(format!("{repo} has {} stars. Only repos with {}+ stars are allowed.", fmt(i.stars), fmt(MIN_STARS)))
+    Err(format!("{repo} has {} stars. Only repos with {}+ stars are allowed (Studio settings).", fmt(i.stars), fmt(min_stars())))
 }
 
 /// (repo, branch, path) in a GitHub link.
@@ -255,7 +258,7 @@ pub fn from_link(url: &str) -> Res<(String, Vec<String>)> {
     Ok((repo, have))
 }
 
-/// Copy one skill folder from a GitHub repo (20K+ stars, checked now) into the folder tmp.
+/// Copy one skill folder from a GitHub repo (its stars are checked now) into the folder tmp.
 pub fn download(repo: &str, path: &str, tmp: &Path) -> Res<()> {
     let info = repo_info(repo)?;
     enough(repo, &info)?;
@@ -327,7 +330,7 @@ pub struct Found {
     pub why: String,
 }
 
-/// Ask Claude to search GitHub for skills, then keep only candidates verified live: 20K+ stars and a SKILL.md.
+/// Ask Claude to search GitHub for skills, then keep only candidates verified live: enough stars and a SKILL.md.
 /// Returns (found, notes, error).
 pub fn find(team_path: &str, need: &str, team_id: i64) -> (Vec<Found>, Vec<String>, String) {
     // ponytail: Sonnet is plenty for a search and roughly a fifth of Opus pricing
@@ -337,7 +340,7 @@ pub fn find(team_path: &str, need: &str, team_id: i64) -> (Vec<Found>, Vec<Strin
             "Find reusable agent skills (folders containing a SKILL.md) on GitHub for this need:\n\"{need}\"\nOnly consider repositories with at \
              least {} GitHub stars (e.g. anthropics/skills, obra/superpowers,\nanthropics/knowledge-work-plugins, and others you find). Check \
              the folder really contains SKILL.md.\nDo not change any files. Reply with only a ```json block, best first, at most 6:\n{}",
-            fmt(MIN_STARS),
+            fmt(min_stars()),
             r#"[{"repo": "owner/name", "path": "folder/that/has/SKILL.md", "why": "one line"}]"#
         ),
         plan: true,

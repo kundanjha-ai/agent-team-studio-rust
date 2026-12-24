@@ -138,7 +138,7 @@ pub fn dot(color: &str) -> Html {
 pub fn bar(pct: i64, height: i64, color: &str) -> Html {
     let (pct, r) = (pct.clamp(0, 100), height / 2);
     h!(
-        r#"<div class="grow" style="height:{}px;border-radius:{}px;background:#232A36;overflow:hidden"><div style="width:{}%;height:100%;background:{}"></div></div>"#,
+        r#"<div class="grow" style="height:{}px;border-radius:{}px;background:var(--hover);overflow:hidden"><div style="width:{}%;height:100%;background:{}"></div></div>"#,
         height,
         r,
         pct,

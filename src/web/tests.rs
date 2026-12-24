@@ -23,10 +23,10 @@ pub fn page(tid: i64) -> Res<Reply> {
 fn body(tid: i64) -> Html {
     let (state, why) = tests::status(tid);
     let (bg, fg, word) = match state {
-        "passed" => ("#11291F", "#3DD68C", "Passed"),
-        "failed" => ("#2A1414", "#FF6B6B", "Not good enough yet"),
-        "running" => ("#1A2030", "#A9B1FF", "Running"),
-        _ => ("#2A1E0E", "#FFB547", "Not proven yet"),
+        "passed" => ("var(--okbg)", "var(--ok)", "Passed"),
+        "failed" => ("var(--badbg)", "var(--bad)", "Not good enough yet"),
+        "running" => ("var(--runbg)", "var(--run)", "Running"),
+        _ => ("var(--askbg)", "var(--ask)", "Not proven yet"),
     };
     let (runs, all, mark) = (tests::runs(tid, 10), tests::all_for(tid), tests::criteria(tid).pass_mark);
     let last = runs.first().and_then(|r| r.json("results").as_array().cloned()).unwrap_or_default();
@@ -34,10 +34,10 @@ fn body(tid: i64) -> Html {
     let one = |t: &db::Row| {
         let r = last.iter().find(|r| r["test_id"].as_i64() == Some(t.id()));
         let (ic, col, tip) = match r.and_then(|r| r["verdict"].as_str()) {
-            Some("pass") => ("check_circle", "#3DD68C", "Passed"),
-            Some("fail") => ("cancel", "#FF6B6B", "Failed"),
-            Some(_) => ("error", "#FFB547", "No result"),
-            None => ("radio_button_unchecked", "#5B6473", "Not run"),
+            Some("pass") => ("check_circle", "var(--ok)", "Passed"),
+            Some("fail") => ("cancel", "var(--bad)", "Failed"),
+            Some(_) => ("error", "var(--ask)", "No result"),
+            None => ("radio_button_unchecked", "var(--faint)", "Not run"),
         };
         h!(
             r#"<div class="panel p12"><div class="row nw g12"><span title="{}">{}</span><div class="grow"><div class="sb t14 trunc">{}</div><div class="muted t12">{}</div></div>{}{}{}</div>{}</div>"#,
@@ -45,7 +45,7 @@ fn body(tid: i64) -> Html {
             icon(ic, 20, col),
             t.s("title"),
             db::display(tid, t.s("owner")),
-            when(r.is_some_and(|r| r["critical"] == true), || tag("Critical mistake", "#2A1414", "#FF6B6B")),
+            when(r.is_some_and(|r| r["critical"] == true), || tag("Critical mistake", "var(--badbg)", "var(--bad)")),
             ibtn("edit", "Edit").cls("small").dlg(format!("/dlg/tests/edit?team={tid}&id={}", t.id())),
             ibtn("delete_outline", "Delete this test").cls("small").post(format!("/do/tests/delete/{}", t.id())),
             each(r, |r| {
@@ -72,26 +72,26 @@ fn body(tid: i64) -> Html {
         };
         let tokens: i64 = r.json("results").as_array().into_iter().flatten().filter_map(|x| x["tokens"].as_i64()).sum();
         h!(
-            r#"<div class="row g16 t13" style="padding:8px 16px;border-bottom:1px solid #1E242E"><span class="muted">{}</span><span class="sb">{} of {} ({}%){}</span><span style="color:{}">{}</span><span class="sp"></span><span class="mono muted">{} tokens</span></div>"#,
+            r#"<div class="row g16 t13" style="padding:8px 16px;border-bottom:1px solid var(--line)"><span class="muted">{}</span><span class="sb">{} of {} ({}%){}</span><span style="color:{}">{}</span><span class="sp"></span><span class="mono muted">{} tokens</span></div>"#,
             stamp_at(r.f("started"), "%d %b %Y, %H:%M"),
             s.good,
             s.total,
             s.pct,
             if s.critical > 0 { format!(", {} critical", s.critical) } else { String::new() },
-            if good { "#3DD68C" } else { "#B8C0CC" },
+            if good { "var(--ok)" } else { "var(--ink2)" },
             word,
             fmt(tokens)
         )
     };
     h!(
-        r#"<div class="col g12"><div style="background:{};border-radius:12px;padding:14px 18px"><div class="b t16" style="color:{}">{}</div><div class="t14">{}{}</div></div><div class="row"><span class="sb t16 sp">Tests ({})</span>{}{}</div>{}{}{}</div>"#,
+        r#"<div class="col g12"><div style="background:{};border-radius:7px;padding:14px 18px"><div class="b t16" style="color:{}">{}</div><div class="t14">{}{}</div></div><div class="row"><span class="sb t16 sp">Tests ({})</span>{}{}</div>{}{}{}</div>"#,
         bg,
         fg,
         word,
         why,
         if running { format!(" {} of {} done.", last.len(), all.len()) } else { String::new() },
         all.len(),
-        btn("Add test", "add").cls("outline grey").dlg(format!("/dlg/tests/edit?team={tid}")),
+        btn("Add test", "add").cls("outline").dlg(format!("/dlg/tests/edit?team={tid}")),
         if running {
             btn("Stop", "stop").cls("outline red").post(format!("/do/tests/stop/{tid}"))
         } else {

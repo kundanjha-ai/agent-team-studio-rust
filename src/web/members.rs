@@ -1,6 +1,6 @@
 //! The Team tab: members, their skills and tools, the security check, lessons and the skill bin.
 use super::{Do, Form, NONE, Reply, common::*, confirm, dialog, full, html::*, live, skills as sk, team, there};
-use crate::{alts, db, lessons, scan, skills, team as T, util::*};
+use crate::{alts, db, health, lessons, scan, skills, team as T, util::*};
 use serde_json::Value;
 
 pub const MODELS: [(&str, &str); 4] = [("inherit", "Same as session"), ("haiku", "Haiku (cheapest)"), ("sonnet", "Sonnet (balanced)"), ("opus", "Opus (best)")];
@@ -57,7 +57,7 @@ fn detail(tid: i64, a: &T::Agent) -> Html {
     let shown = db::display(tid, &a.name);
     let skill = |name: &String| {
         let r = scores.iter().find(|r| r.name == *name);
-        let (color, _, word) = r.map_or(("#F87171", "", "Its files are missing from the team folder"), |r| sk::security(r.state));
+        let (color, _, word) = r.map_or(("var(--bad)", "", "Its files are missing from the team folder"), |r| sk::security(r.state));
         let need = alts::need_of(tid, name);
         let at = format!("{me}&slot={}", quote(name, ""));
         h!(
@@ -120,6 +120,38 @@ fn summary(tid: i64) -> Html {
     )
 }
 
+/// The health check: its line at the top, and what to do about each point.
+fn health_parts(tid: i64) -> (Html, Html) {
+    let found = health::check(tid);
+    let bad = found.iter().filter(|x| x.level == health::Level::Problem).count();
+    let (color, text) = match (bad, found.len() - bad) {
+        (0, 0) => ("var(--ok)", "Looks good".to_string()),
+        (0, n) => ("var(--ask)", format!("{n} thing{} to improve", s(n))),
+        (b, 0) => ("var(--bad)", format!("{b} problem{}", s(b))),
+        (b, n) => ("var(--bad)", format!("{b} problem{} · {n} to improve", s(b))),
+    };
+    (
+        h!(
+            r#"<div class="row nw g12">{}<span class="b no-shrink">Health check</span><span class="tx2 t14 trunc">{}</span></div>"#,
+            icon("verified", 22, color),
+            text
+        ),
+        h!(
+            r#"<div class="col g12">{}{}</div>"#,
+            small("Looks at the team's files for unsafe, costly or weak points. Free: it uses no tokens and changes nothing."),
+            each(&found, |x| {
+                let problem = x.level == health::Level::Problem;
+                h!(
+                    r#"<div class="row nw top g12">{}<div class="col g0 grow"><div class="sb any">{}</div><div class="tx2 t13">{}</div></div></div>"#,
+                    if problem { tag("Problem", "var(--badbg)", "var(--bad)") } else { tag("Improve", "var(--askbg)", "var(--ask)") },
+                    x.what,
+                    x.fix
+                )
+            })
+        ),
+    )
+}
+
 fn bin(tid: i64) -> Html {
     let rows = alts::binned(tid);
     h!(
@@ -132,11 +164,11 @@ fn bin(tid: i64) -> Html {
         each(&rows, |e| {
             let r = &e.scan["result"];
             let color = if !r.is_object() {
-                "#8B94A3"
+                "var(--mut)"
             } else if scan::why_blocked(r).is_empty() {
-                "#3DD68C"
+                "var(--ok)"
             } else {
-                "#F87171"
+                "var(--bad)"
             };
             h!(
                 r#"<div class="row nw g12">{}<div class="col g0 grow"><div class="b">{}</div><div class="muted t12">{} · {}</div></div>{}</div>"#,
@@ -154,12 +186,13 @@ pub fn page(tid: i64, r: &Form) -> Res<Reply> {
     let t = db::get_team(tid);
     let agents = T::agents(t.s("path"));
     let cur = agents.iter().find(|a| a.name == r.s("a")).or(agents.first());
+    let (health_sum, health_list) = health_parts(tid);
     let list = each(&agents, |a| {
         let (on, n) = (cur.is_some_and(|c| c.name == a.name), skills::of_agent(&a.file).len());
         let shown = db::display(tid, &a.name);
         h!(
             r#"<div class="agent" style="{}" data-q="a={}" aria-label="{}">{}<div class="col g0 grow"><div class="b trunc">{}</div><div class="muted t12 trunc">{} · {} skill{}</div></div>{}</div>"#,
-            if on { "border-color:var(--ac);background:#1A2030" } else { "" },
+            if on { "border-color:var(--ink2);background:var(--hover)" } else { "" },
             quote(&a.name, ""),
             a.name,
             avatar(&a.name, 36, "", &shown),
@@ -177,11 +210,12 @@ pub fn page(tid: i64, r: &Form) -> Res<Reply> {
         h!(
             r#"{}<div class="fill scroll" data-keep="members"><div class="col g16" style="padding:20px 24px">
 <div class="row"><span class="muted t13 sp">Members, skills, security and meetings of this team</span>{}</div>
-<div class="panel">{}</div>
+<div class="panel">{}</div><div class="panel">{}</div>
 <div style="display:grid;gap:16px;grid-template-columns:270px minmax(0,1fr);align-items:start"><div class="col">{}{}</div>{}</div>
 <div class="panel">{}</div><div class="panel">{}</div><div class="panel">{}</div></div></div>"#,
             team::head(tid, "Team"),
-            btn("Meetings", "groups").cls("outline grey").tip("Hold a team meeting, or read past minutes").dlg(format!("/dlg/meetings/{tid}")),
+            btn("Meetings", "groups").cls("outline").tip("Hold a team meeting, or read past minutes").dlg(format!("/dlg/meetings/{tid}")),
+            fold("health", false, live("health-sum", health_sum), live("health-list", health_list)),
             fold("security", false, live("sec-sum", summary(tid)), live("sec-panel", sk::panel(tid, ""))),
             live("mates", h!(r#"<div class="col">{}</div>"#, list)),
             btn("Add member", "person_add").cls("outline w100").dlg(format!("/dlg/members/add?team={tid}")),
@@ -194,7 +228,7 @@ pub fn page(tid: i64, r: &Form) -> Res<Reply> {
                     r#"<div class="col">{}{}</div>"#,
                     small(&format!(
                         "Get a skill, read it, then choose who gets it. GitHub skills need {}+ stars, and every skill must pass the security check.",
-                        fmt(skills::MIN_STARS)
+                        fmt(skills::min_stars())
                     )),
                     live("add-opts", sk::options(tid, alts::NEW, ""))
                 )

@@ -122,11 +122,11 @@ impl Job {
 
 fn result_colors(r: &str) -> (&'static str, &'static str) {
     match r {
-        "started" => ("#123A28", "#5FE09A"),
-        "skipped" => ("#3A3214", "#F2D06F"),
-        "failed" => ("#3A1A1A", "#FF8A8A"),
-        "waiting" => ("#3A2A14", "#FFB547"),
-        _ => ("#232A36", "#C9CFDA"),
+        "started" => ("var(--okbg)", "var(--ok)"),
+        "skipped" => ("var(--hover)", "var(--ink2)"),
+        "failed" => ("var(--badbg)", "var(--bad)"),
+        "waiting" => ("var(--askbg)", "var(--ask)"),
+        _ => ("var(--hover)", "var(--ink2)"),
     }
 }
 
@@ -160,8 +160,8 @@ pub fn hint(r: &Form) -> Html {
         )
     };
     h!(
-        r#"<div class="row nw top" style="background:rgba(108,108,240,.08);border:1px solid rgba(108,108,240,.25);border-radius:10px;padding:10px 12px">{}<div class="col g4"><div class="t13">{}</div><div class="muted t12">Runs only while the Studio is open. The lead's plan waits for your OK unless the team has auto-approval, and every run counts against the budgets.</div></div></div>"#,
-        icon("info", 18, "#9d9dff"),
+        r#"<div class="row nw top" style="background:var(--hover);border:1px solid var(--line);border-radius:10px;padding:10px 12px">{}<div class="col g4"><div class="t13">{}</div><div class="muted t12">Runs only while the Studio is open. The lead's plan waits for your OK unless the team has auto-approval, and every run counts against the budgets.</div></div></div>"#,
+        icon("info", 18, "var(--ink2)"),
         text
     )
 }
@@ -180,7 +180,7 @@ fn edit(s: &Row) -> Res<Reply> {
             if kind == k { " on" } else { "" },
             k,
             Html(if kind == k { " checked" } else { "" }.into()),
-            icon(ic, 20, "#9d9dff"),
+            icon(ic, 20, "var(--ink2)"),
             title,
             text
         )
@@ -195,7 +195,7 @@ fn edit(s: &Row) -> Res<Reply> {
         h!(
             r#"<div class="row nw g12">{}<div><h2>{}</h2><div class="muted t14">Work that repeats on its own, in a time window you choose.</div></div></div>{}{}<div class="row g12" style="align-items:stretch">{}{}</div>
 <div class="col g12" data-show="kind=task">{}{}{}</div>{}<div class="row">{}<span style="width:8px"></span>{}{}</div><div class="row nw g12">{}{}</div><div data-echo="/part/schedules" data-on="kind,day,at,until"></div><div data-show="kind=task">{}</div><div class="row right">{}{}</div>"#,
-            badge_icon("event_repeat", 40, "rgba(108,108,240,.18)", "#9d9dff"),
+            badge_icon("event_repeat", 40, "var(--hover)", "var(--ink2)"),
             if id > 0 { "Edit schedule" } else { "New schedule" },
             eyebrow("1 · What"),
             select("team", "Team", &teams, &team),
@@ -273,14 +273,14 @@ fn catalog(rows: &[Row]) -> Html {
             let added = rows.iter().any(|r| if j.kind == "tests" { r.s("kind") == "tests" } else { r.s("title") == j.title });
             h!(
                 r#"<div class="panel col p16" style="min-width:0"><div class="row nw">{}<span class="b t14 trunc grow">{}</span>{}</div><div class="tx2 t13">{}</div>{}<div class="row nw">{}<span class="mono t12">{}</span></div><div class="row" style="margin-top:auto;padding-top:6px">{}<span class="sp"></span>{}</div></div>"#,
-                icon(j.icon, 20, "#9d9dff"),
+                icon(j.icon, 20, "var(--ink2)"),
                 j.title,
-                chip(j.group, "#232A36", "#C9CFDA"),
+                chip(j.group, "var(--hover)", "var(--ink2)"),
                 j.about,
                 when(!j.goal.is_empty(), || h!(r#"<div class="muted t12 clamp2" title="{}">{}</div>"#, j.goal, j.goal)),
-                icon("schedule", 15, "#8B94A3"),
+                icon("schedule", 15, "var(--mut)"),
                 schedules::when(&j.row()),
-                when(added, || chip("Added", "#123A28", "#5FE09A")),
+                when(added, || chip("Added", "var(--okbg)", "var(--ok)")),
                 btn(if added { "Add again" } else { "Add schedule" }, "add")
                     .cls(if added { "flat small" } else { "small" })
                     .dlg(format!("/dlg/schedules/new?job={i}"))
@@ -292,11 +292,11 @@ fn catalog(rows: &[Row]) -> Html {
 fn nothing() -> Html {
     h!(
         r#"<div class="panel col g12" style="padding:40px;align-items:center">{}<div class="b t18">No schedules yet</div><div class="muted">Start from an example, or press New schedule.</div><div class="row g12" style="align-items:stretch;justify-content:center">{}</div>{}</div>"#,
-        icon("event_repeat", 44, "#9d9dff"),
+        icon("event_repeat", 44, "var(--ink2)"),
         each(CATALOG.iter().take(2).enumerate(), |(i, j)| h!(
-            r#"<div class="kindcard col g4" style="width:280px;max-width:100%" data-dialog="/dlg/schedules/new?job={}"><div class="row nw">{}<span class="b t14 trunc">{}</span></div><div class="muted t12">{}</div><div class="t12" style="color:#AAB4FF;margin-top:auto;padding-top:6px">Use this example →</div></div>"#,
+            r#"<div class="kindcard col g4" style="width:280px;max-width:100%" data-dialog="/dlg/schedules/new?job={}"><div class="row nw">{}<span class="b t14 trunc">{}</span></div><div class="muted t12">{}</div><div class="t12" style="color:var(--ink2);margin-top:auto;padding-top:6px">Use this example →</div></div>"#,
             i,
-            icon(if j.kind == "tests" { "science" } else { "assignment" }, 18, "#9d9dff"),
+            icon(if j.kind == "tests" { "science" } else { "assignment" }, 18, "var(--ink2)"),
             j.title,
             schedules::when(&j.row())
         )),
@@ -326,29 +326,29 @@ fn line(s: &Row, off: bool, open: bool) -> Html {
     let counts: Vec<_> = ["started", "skipped", "waiting", "failed"].into_iter().filter_map(|k| tally.get(k).filter(|n| **n > 0).map(|n| (k, *n))).collect();
     h!(
         r#"<div class="stab-row{}"><div class="stab-grid"><div class="col g4" style="min-width:0"><div class="row nw">{}<span class="b t14 trunc">{}</span></div><div class="row">{}{}</div>{}<div class="muted t12 trunc">{}</div>{}</div>
-<div class="col" style="min-width:0"><div class="row nw g4"><span class="b mono t15" style="color:#5FE09A">{}</span>{}<span class="b mono t15" style="color:#FF8A8A">{}</span></div><div class="dayrow row nw g4">{}</div></div><div>{}</div>
+<div class="col" style="min-width:0"><div class="row nw g4"><span class="b mono t15" style="color:var(--ink)">{}</span>{}<span class="b mono t15" style="color:var(--ink2)">{}</span></div><div class="dayrow row nw g4">{}</div></div><div>{}</div>
 <div class="col g4" style="min-width:0"><div class="row g4">{}</div>{}{}</div><div class="row nw g4">{}{}{}<span class="sp"></span>{}</div></div>{}</div>"#,
         if s.on("paused") { " off" } else { "" },
-        icon(if task { "assignment" } else { "science" }, 18, "#9d9dff"),
+        icon(if task { "assignment" } else { "science" }, 18, "var(--ink2)"),
         name(s),
         if running {
-            chip("Running now", "#1E2560", "#AAB4FF")
+            chip("Running now", "var(--runbg)", "var(--run)")
         } else if paused {
-            chip("Paused", "#3A3214", "#F2D06F")
+            chip("Paused", "var(--hover)", "var(--mut)")
         } else {
-            chip("Active", "#123A28", "#5FE09A")
+            chip("Active", "var(--hover)", "var(--ink)")
         },
-        chip(if task { "Task" } else { "Tests" }, "#232A36", "#C9CFDA"),
-        when(!chips.is_empty(), || h!(r#"<div class="row g4">{}</div>"#, each(&chips, |c| chip(c, "#1A2030", "#C9D0FF")))),
+        chip(if task { "Task" } else { "Tests" }, "var(--hover)", "var(--ink2)"),
+        when(!chips.is_empty(), || h!(r#"<div class="row g4">{}</div>"#, each(&chips, |c| chip(c, "var(--hover)", "var(--ink2)")))),
         s.s("team"),
         when(task && !s.s("goal").is_empty(), || h!(r#"<div class="tx2 t12 clamp2" title="{}">{}</div>"#, s.s("goal"), s.s("goal"))),
         s.s("at"),
-        icon("arrow_forward", 14, "#8B94A3"),
+        icon("arrow_forward", 14, "var(--mut)"),
         if s.s("until").is_empty() { "—" } else { s.s("until") },
         each(DAYS.iter().enumerate(), |(k, n)| h!(r#"<span class="{}" title="{}">{}</span>"#, if on.contains(&k) { "on" } else { "" }, n, &n[..1])),
         match next {
-            _ if s.f("wait_until") > 0.0 => two("Waiting for budget", "#F2D06F", format!("until {}", day(s.f("wait_until")))),
-            _ if running => two("Running", "#AAB4FF", format!("stops {}", day(s.f("stop_at")))),
+            _ if s.f("wait_until") > 0.0 => two("Waiting for budget", "var(--ask)", format!("until {}", day(s.f("wait_until")))),
+            _ if running => two("Running", "var(--run)", format!("stops {}", day(s.f("stop_at")))),
             Some(n) if !paused =>
                 h!(r#"<div class="t13">{}</div><div class="b mono t14">{}</div>"#, n.format("%a %d %b").to_string(), n.format("%H:%M").to_string()),
             _ => h!(r#"<span class="muted">—</span>"#),
@@ -363,7 +363,7 @@ fn line(s: &Row, off: bool, open: bool) -> Html {
         },
         when(!s.s("last_note").is_empty(), || h!(r#"<div class="tx2 t12 clamp2" title="{}">{}</div>"#, s.s("last_note"), s.s("last_note"))),
         when(!runs.is_empty(), || h!(
-            r#"<div class="link t12" style="color:#AAB4FF" data-q="open={}">{}</div>"#,
+            r#"<div class="link t12" style="color:var(--ink2)" data-q="open={}">{}</div>"#,
             if open { String::new() } else { id.to_string() },
             if open { "Hide recent runs ▴".to_string() } else { format!("Recent runs ({}) ▾", runs.len()) }
         )),
@@ -373,7 +373,7 @@ fn line(s: &Row, off: bool, open: bool) -> Html {
             btn("", "play_arrow").cls("outline round small").tip("Run now; it stops at the next stop time").post(format!("/do/schedules/run/{id}"))
         },
         ibtn("edit", "Edit").cls("small").dlg(format!("/dlg/schedules/edit/{id}")),
-        ibtn("delete_outline", "Delete").cls("small red").dlg(format!("/dlg/schedules/delete/{id}")),
+        ibtn("delete_outline", "Delete").cls("small").dlg(format!("/dlg/schedules/delete/{id}")),
         switch("on", "", !s.on("paused")).tip("On: runs on its days. Off: paused").change(format!("/do/schedules/on/{id}")),
         when(open && !runs.is_empty(), || h!(
             r#"<div class="col g4" style="padding:0 16px 12px 48px">{}</div>"#,
@@ -396,7 +396,7 @@ fn body(r: &Form) -> Html {
     let catalogs = r.s("tab") == "catalog";
     let tab = |on: bool, label: String, set: &str| btn(&label, "").cls(if on { "flat stab-tab on" } else { "flat stab-tab" }).q(set);
     let tabs = h!(
-        r#"<div class="row g4" style="border-bottom:1px solid #232A36">{}{}</div>"#,
+        r#"<div class="row g4" style="border-bottom:1px solid var(--line)">{}{}</div>"#,
         tab(!catalogs, format!("Schedules · {}", rows.len()), "tab="),
         tab(catalogs, format!("Job catalog · {}", CATALOG.len()), "tab=catalog")
     );
@@ -424,10 +424,10 @@ fn body(r: &Form) -> Html {
         r#"<div class="col g16">{}<div class="panel row" style="padding:14px 20px;gap:32px">{}{}{}{}</div>{}<div class="row">{}</div>
 <div class="x-scroll"><div class="stab" style="min-width:960px"><div class="stab-grid stab-head">{}</div>{}{}</div></div></div>"#,
         tabs,
-        stat("Schedules", rows.len().to_string(), "#e6e6f0"),
-        stat("Active", if off { "Paused".into() } else { active.len().to_string() }, if off { "#FFB547" } else { "#3DD68C" }),
-        stat("Next start", next.map_or("—".into(), |n| n.format("%a %H:%M").to_string()), "#e6e6f0"),
-        stat("Tokens a week", if week.is_empty() { "after 1st run".into() } else { format!("~{}", fmt(week.iter().sum())) }, "#e6e6f0"),
+        stat("Schedules", rows.len().to_string(), "var(--ink)"),
+        stat("Active", if off { "Paused".into() } else { active.len().to_string() }, "var(--ink)"),
+        stat("Next start", next.map_or("—".into(), |n| n.format("%a %H:%M").to_string()), "var(--ink)"),
+        stat("Tokens a week", if week.is_empty() { "after 1st run".into() } else { format!("~{}", fmt(week.iter().sum())) }, "var(--ink)"),
         when(off, || h!(r#"<div class="warn t14">Pause all is on: nothing new starts until you turn it off.</div>"#)),
         each([("all", "All"), ("running", "Running"), ("active", "Active"), ("paused", "Paused")], |(k, l)| h!(
             r#"<span class="fchip{}" data-q="f={}">{} · {}</span>"#,
@@ -436,7 +436,7 @@ fn body(r: &Form) -> Html {
             l,
             if k == "all" { rows.len() } else { rows.iter().filter(|s| state(s) == k).count() }
         )),
-        each(["SCHEDULE · TEAM", "WHEN", "NEXT RUN", "LAST RUN · 7 DAYS", "ACTIONS · ON"], |t| h!("<div>{}</div>", t)),
+        each(["Schedule and team", "When", "Next run", "Last run, 7 days", "Actions, on"], |t| h!("<div>{}</div>", t)),
         when(shown.is_empty(), || h!(r#"<div class="muted p16">No schedules match this filter.</div>"#)),
         each(shown, |s| line(s, off, r.i("open") == s.id()))
     )
@@ -448,7 +448,7 @@ pub fn page(r: &Form) -> Res<Reply> {
         "schedules",
         10,
         h!(
-            r#"<div class="row g12"><div class="sp" style="min-width:280px"><h1 class="b t24">Schedules</h1><div class="muted">Repeat work on chosen days, inside a start and stop time. They run only while the Studio is open.</div></div>{}{}</div>{}"#,
+            r#"<div class="row g12"><div class="sp" style="min-width:280px"><h1>Schedules</h1><div class="muted">Repeat work on chosen days, inside a start and stop time. They run only while the Studio is open.</div></div>{}{}</div>{}"#,
             switch("off", "Pause all", db::setting(schedules::PAUSE_ALL) == "1")
                 .change("/do/schedules/pauseall")
                 .tip("Nothing new starts while this is on. A run already going still stops at its stop time."),

@@ -14,6 +14,7 @@ mod library;
 mod meetings;
 mod members;
 mod pipeline;
+mod ready;
 mod schedules;
 mod settings;
 mod side;
@@ -91,7 +92,7 @@ impl From<Html> for Reply {
 }
 
 pub fn page(title: &str, here: &str, every: i64, body: Html) -> Res<Reply> {
-    Ok(Reply::Page(Page { title: title.into(), here: here.into(), every, class: "", body: h!(r#"<div class="col g16">{}</div>"#, body) }))
+    Ok(Reply::Page(Page { title: title.into(), here: here.into(), every, class: "", body: h!(r#"<div class="col g16 wrap">{}</div>"#, body) }))
 }
 
 /// A page that fills the window; its parts scroll.
@@ -195,6 +196,9 @@ impl Do {
     pub fn unpick(self) -> Do {
         self.with(json!({"do": "unpick"}))
     }
+    pub fn theme(self, t: &str) -> Do {
+        self.with(json!({"do": "theme", "theme": t}))
+    }
     pub fn zoom(self, z: f64) -> Do {
         self.with(json!({"do": "zoom", "z": z}))
     }
@@ -220,6 +224,7 @@ fn get(p: &[&str], r: &Form) -> Res<Reply> {
         ["library"] => library::page(r),
         ["schedules"] => schedules::page(r),
         ["create"] => create::start(r),
+        ["create", "ready", i] => ready::page(i),
         ["create", c] => create::page(id(c), r),
         ["settings"] => settings::page(),
         ["accounts"] => agents::page(),
@@ -281,6 +286,7 @@ fn post(p: &[&str], r: &Form) -> Res<Do> {
     let ["do", what, rest @ ..] = p else { return Err(NONE.into()) };
     match *what {
         "zoom" => Ok(side::zoom(rest)),
+        "theme" => side::set_theme(rest),
         "unpic" => Ok(common::unpic(r)),
         "folder" | "clone" | "git" => common::act(p[1], rest, r),
         "side" => side::act(rest),
@@ -312,10 +318,11 @@ fn shell(p: Page) -> Html {
     let bare = p.class == "bare";
     let here = Form(vec![("here".into(), p.here.clone())]);
     h!(
-        r#"<!doctype html><html lang="en" style="--z:{};zoom:{}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+        r#"<!doctype html><html lang="en" data-theme="{}" style="--z:{};zoom:{}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{}</title><link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/app.css"><link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@500&amp;display=swap"></head><body>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=JetBrains+Mono:wght@500&amp;display=swap"></head><body>
 {}<main id="main" class="{}" data-root="" data-every="{}">{}</main>{}<script src="/app.js"></script></body></html>"#,
+        side::theme(),
         z,
         z,
         if p.title.is_empty() { "Agent Team Studio".to_string() } else { format!("{} · Agent Team Studio", p.title) },

@@ -9,14 +9,14 @@ fn strip(tid: i64, path: &str) -> Html {
     let open = who("SELECT owner, COUNT(*) n FROM tasks WHERE team_id=? AND status IN ('todo','running','review','needs_you') GROUP BY owner");
     let names = std::iter::once("lead".to_string()).chain(T::names(path));
     h!(
-        r#"<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px;padding:12px 24px;border-bottom:1px solid #1E242E">{}</div>"#,
+        r#"<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px;padding:12px 24px;border-bottom:1px solid var(--line)">{}</div>"#,
         each(names, |n| {
             let (shown, on) = (db::display(tid, &n), busy.iter().any(|b| b.0 == n));
             h!(
                 r#"<div class="agent" data-dialog="/dlg/team/{}/member?agent={}">{}<div class="col g0 grow"><div class="sb t13 trunc">{}</div>{}<div class="muted t12 trunc">{} · {} open</div></div>{}</div>"#,
                 tid,
                 quote(&n, ""),
-                avatar(&n, 34, if on { "#3DD68C" } else { "#5B6473" }, &shown),
+                avatar(&n, 34, if on { "var(--run)" } else { "var(--faint)" }, &shown),
                 shown,
                 when(shown != n, || h!(r#"<div class="tx2 t11 trunc">{}</div>"#, n)),
                 if on { "Working" } else { "Idle" },
@@ -60,9 +60,8 @@ fn found(tid: i64, r: &Form, status: &str) -> Vec<Row> {
 
 fn board(t: &Row, r: &Form) -> Html {
     let (tid, only) = (t.id(), r.s("status"));
-    let back = when(!only.is_empty(), || {
-        h!("<div>{}</div>", btn(&format!("Showing: {} only. Show all", plain(only)), "close").cls("flat small amber").q("status=&view="))
-    });
+    let back =
+        when(!only.is_empty(), || h!("<div>{}</div>", btn(&format!("Showing: {} only. Show all", plain(only)), "close").cls("flat small").q("status=&view=")));
     if r.s("view") == "list" {
         let heads = ["#", "Task", "Owner", "Status", "Priority", "Due", "Labels", "Jira"];
         return h!(
@@ -92,16 +91,14 @@ fn board(t: &Row, r: &Form) -> Html {
         each(COLS, |(st, label)| {
             let rows = if only.is_empty() || only == st { found(tid, r, st) } else { vec![] };
             h!(
-                r#"<div class="kcol"><div class="row nw" style="padding:8px 12px">{}<span class="t12 b" style="letter-spacing:.06em">{}</span><span class="pill" style="height:20px;padding:0 7px;background:#1E242E;color:#B8C0CC;font-size:11px">{}</span>{}</div>
+                r#"<div class="kcol"><div class="row nw" style="padding:8px 12px">{}<span class="t13 sb">{}</span><span class="pill" style="height:20px;padding:0 7px;background:var(--hover);color:var(--ink2);font-size:11px">{}</span>{}</div>
 <div class="fill scroll" data-keep="col-{}"><div class="col" style="gap:10px;padding:2px 12px 12px">{}{}</div></div></div>"#,
                 dot(color(st)),
-                label.to_uppercase(),
+                label,
                 rows.len(),
                 when(st == "todo", || ibtn("add", "Add task").cls("small ml").dlg(format!("/dlg/task/new?team={tid}")).into_html()),
                 st,
-                when(rows.is_empty(), || h!(
-                    r#"<div class="muted t12 center" style="padding:24px 12px;border:1px dashed #2A3240;border-radius:10px">No tasks yet</div>"#
-                )),
+                when(rows.is_empty(), || h!(r#"<div class="muted t12 center" style="padding:24px 12px;">No tasks yet</div>"#)),
                 each(rows.iter().take(60), |x| tasks::card(tid, x, t.s("review_flow")))
             )
         })
@@ -138,20 +135,20 @@ pub fn page(tid: i64, r: &Form) -> Res<Reply> {
             live("strip", strip(tid, t.s("path"))),
             lively("stuck", "", "padding:0 24px", stuck_banner(tid, 0)),
             chat::panel(tid),
-            btn("Chat", "forum").cls("outline grey narrow-only").go(format!("/team/{tid}/chat")).tip("The team chat (shown on the left in wider windows)"),
+            btn("Chat", "forum").cls("outline narrow-only").go(format!("/team/{tid}/chat")).tip("The team chat (shown on the left in wider windows)"),
             live("view", seg("view", &[("board", "Board"), ("list", "List")], if r.s("view") == "list" { "list" } else { "board" })),
             input("q", "", r.s("q")).ph("Search by #id or text").a("aria-label", "Search tasks").cls("grow").sty("min-width:160px").q("q"),
-            menu("filter", btn("Filter", "filter_list").cls("outline grey"), filter),
+            menu("filter", btn("Filter", "filter_list").cls("outline"), filter),
             when(db::tools(tid).contains("jira"), || btn("Jira", "sync")
-                .cls("outline grey")
+                .cls("outline")
                 .go(format!("/team/{tid}/jira"))
                 .tip("Browse your Jira tickets and add them as tasks")
                 .into_html()),
             btn("New project", "account_tree")
-                .cls("outline grey")
+                .cls("outline")
                 .dlg(format!("/dlg/task/project?team={tid}"))
                 .tip("Give the lead a project: it plans tasks and subtasks and assigns the team"),
-            btn("New task", "add").cls("main").dlg(format!("/dlg/task/new?team={tid}")),
+            btn("New task", "add").dlg(format!("/dlg/task/new?team={tid}")),
             lively("board", "col fill", "", board(&t, r)),
             tasks::pick_bar(tid)
         ),

@@ -10,6 +10,7 @@ pub fn window(model: &str) -> i64 {
 
 #[derive(Clone, Debug)]
 pub struct Now {
+    pub team: i64,
     pub agent: String,
     pub what: String,
     pub task_id: i64, // 0 = no task
@@ -73,6 +74,7 @@ pub fn runs(team_id: i64) -> Vec<Now> {
         .filter_map(|(k, i)| {
             let (t, agent, what, task_id) = describe(&k)?;
             (team_id == 0 || t == team_id).then(|| Now {
+                team: t,
                 agent,
                 what,
                 task_id,

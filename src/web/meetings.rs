@@ -50,7 +50,7 @@ pub fn page(id: i64) -> Res<Reply> {
         "",
         2,
         h!(
-            r#"<div><a href="{}">← back</a><h1 class="b t20 mt8">Meeting #{}: {}</h1><div class="pre any">Agenda: {}</div></div>{}<div class="row low" data-form>{}{}{}</div>"#,
+            r#"<div><a href="{}">← back</a><h1>Meeting #{}: {}</h1><div class="pre any">Agenda: {}</div></div>{}<div class="row low" data-form>{}{}{}</div>"#,
             back,
             id,
             m.s("kind"),
@@ -66,7 +66,7 @@ pub fn page(id: i64) -> Res<Reply> {
                         let who = e["who"].as_str().unwrap_or("");
                         h!(
                             r#"<div class="panel p12" style="{}"><div class="b t14">{}</div>{}</div>"#,
-                            if who == "You" { "background:#13233A" } else { "" },
+                            if who == "You" { "background:var(--hover)" } else { "" },
                             who,
                             markdown(e["text"].as_str().unwrap_or(""))
                         )

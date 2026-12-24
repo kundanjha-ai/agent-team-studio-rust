@@ -12,7 +12,7 @@ pub fn head(tid: i64, here: &str) -> Html {
     let pill = |level: i64| {
         let hard = level >= auto::HARD;
         h!(
-            r#"<span class="pill no-shrink" style="background:#2A1E0E;color:#FFB547" title="{}">{}{}</span>"#,
+            r#"<span class="pill no-shrink" style="background:var(--hover);color:var(--ink2)" title="{}">{}{}</span>"#,
             if hard { "The lead decides everything; nothing comes to you (Settings)" } else { "The lead approves in your place (Settings)" },
             icon("verified", 14, ""),
             if hard { "Hard auto-approve" } else { "Auto-approval" }
@@ -30,16 +30,16 @@ pub fn head(tid: i64, here: &str) -> Html {
     }
     tabs.extend([("Tests", format!("{base}/tests")), ("Team", format!("{base}/members"))]);
     let top = h!(
-        r#"<div class="row nw g16"><div class="col g4 sp" style="min-width:0"><div class="row nw g12"><h1 class="t20 b trunc">{}</h1>{}{}</div><div class="mono muted t12 trunc" title="{}">{}</div></div>{}{}{}</div>"#,
-        t.s("name"), running_pill(on), when(level > 0, || pill(level)), t.s("path"), t.s("path"),
+        r#"<div class="row nw g16">{}<div class="col g4 sp" style="min-width:0"><div class="row nw g12"><h1 class="t20 b trunc">{}</h1>{}{}</div><div class="mono muted t12 trunc" title="{}">{}</div></div>{}{}{}</div>"#,
+        team_mark(tid, t.s("name"), 40), t.s("name"), running_pill(on), when(level > 0, || pill(level)), t.s("path"), t.s("path"),
         when(n > 0, || btn(&format!("Needs you · {n}"), "notifications").cls("outline amber").go(format!("{base}?status=needs_you&view=list")).into_html()),
-        btn(if on { "Pause team" } else { "Start team" }, if on { "pause" } else { "play_arrow" }).cls("outline grey").post(format!("/do/team/{tid}/run/{}", if on { 0 } else { 1 })).tip(&format!(
+        btn(if on { "Pause team" } else { "Start team" }, if on { "pause" } else { "play_arrow" }).cls("outline").post(format!("/do/team/{tid}/run/{}", if on { 0 } else { 1 })).tip(&format!(
             "When running, agents pick up assigned tasks (max {} at once across all teams). Pausing lets work already running finish its current step; use Stop all now to stop it at once.", db::pref_n("max_parallel")
         )),
-        btn("Stop all now", "front_hand").cls("outline red").dlg(format!("/dlg/team/{tid}/stop")).tip("Stop every working agent of this team at once and pause the team")
+        btn("Stop all now", "front_hand").cls("outline").dlg(format!("/dlg/team/{tid}/stop")).tip("Stop every working agent of this team at once and pause the team")
     );
     h!(
-        r#"<header class="no-shrink" style="padding:16px 24px 0;background:#0F1319;border-bottom:1px solid #1E242E"><div class="row nw g8"><div class="grow">{}</div>{}</div><div class="row nw g4 x-scroll mt8">{}{}</div></header>"#,
+        r#"<header class="no-shrink" style="padding:16px 24px 0;border-bottom:1px solid var(--line)"><div class="row nw g8"><div class="grow">{}</div>{}</div><div class="row nw g4 x-scroll mt8">{}{}</div></header>"#,
         live("team-head", top),
         agents::switch(tid),
         each(&tabs, |(label, url)| h!(
@@ -61,13 +61,13 @@ pub fn lessons_list(rows: &[Row], show_req: bool) -> Html {
         let (st, who) = (l.s("status"), l.s("agent"));
         let b = |label: &str, what: &str| btn(label, "").cls("small").post(format!("/do/team/0/lesson/{}/{what}", l.id()));
         let (word, bg, fg) = match st {
-            "applied" => ("Applied", "#11291F", "#3DD68C"),
-            "done" => ("Done", "#1E242E", "#B8C0CC"),
-            "dismissed" => ("Dismissed", "#1E242E", "#B8C0CC"),
-            _ => ("Suggested", "#1E242E", "#B8C0CC"),
+            "applied" => ("Applied", "var(--okbg)", "var(--ok)"),
+            "done" => ("Done", "var(--hover)", "var(--ink2)"),
+            "dismissed" => ("Dismissed", "var(--hover)", "var(--ink2)"),
+            _ => ("Suggested", "var(--hover)", "var(--ink2)"),
         };
         h!(
-            r#"<div class="col g4" style="padding:8px 0;border-top:1px solid #1E242E;{}"><div class="row"><span class="tag mono" style="background:#1E242E">{}</span>{}{}</div><div class="t13">{}</div>{}<div class="row g4">{}</div></div>"#,
+            r#"<div class="col g4" style="padding:8px 0;border-top:1px solid var(--line);{}"><div class="row"><span class="tag mono" style="background:var(--hover)">{}</span>{}{}</div><div class="t13">{}</div>{}<div class="row g4">{}</div></div>"#,
             if ["done", "dismissed"].contains(&st) { "opacity:.55" } else { "" },
             who,
             tag(word, bg, fg),
@@ -94,7 +94,7 @@ pub fn lessons_list(rows: &[Row], show_req: bool) -> Html {
 /// How a finished request went, from one small AI call.
 pub fn run_review(x: &Row) -> Html {
     let rv = x.s("run_review");
-    let title = |b: Html| h!(r#"<div class="row">{}<span class="b sp">Run review</span>{}</div>"#, icon("rate_review", 20, "#B8C0CC"), b);
+    let title = |b: Html| h!(r#"<div class="row">{}<span class="b sp">Run review</span>{}</div>"#, icon("rate_review", 20, "var(--ink2)"), b);
     let inner = if rv.is_empty() {
         h!(
             "{}{}",
@@ -102,7 +102,7 @@ pub fn run_review(x: &Row) -> Html {
                 btn("Review this run", "auto_awesome")
                     .cls("outline small")
                     .post(format!("/do/team/0/review/{}", x.id()))
-                    .tip("One small call with the cheap hint model (Studio settings)")
+                    .tip("One small call with the cheapest model")
                     .into_html()
             ),
             small(
@@ -116,7 +116,7 @@ pub fn run_review(x: &Row) -> Html {
         h!(
             "{}{}{}{}",
             title(Html::default()),
-            each([("Went well", "well", "#3DD68C"), ("Problems", "problems", "#FFB547")], |(t, k, c)| {
+            each([("Went well", "well", "var(--ok)"), ("Problems", "problems", "var(--ask)")], |(t, k, c)| {
                 let lines = work::texts(&v[k]);
                 when(!lines.is_empty(), || {
                     h!(r#"<div class="eyebrow" style="color:{}">{}</div>{}"#, c, t, each(&lines, |l| h!(r#"<div class="tx2 t13">• {}</div>"#, l)))
@@ -250,7 +250,7 @@ fn settings(tid: i64) -> Res<Reply> {
             when(team_tests::status(tid).0 != "passed", || check("sure", SURE, false).into_html()),
             btn("Save", "").post(format!("/do/team/{tid}/save")),
             btn("Cancel", "").flat().js("close"),
-            btn("Token use", "data_usage").cls("flat grey").dlg(format!("/dlg/team/{tid}/usage")),
+            btn("Token use", "data_usage").cls("flat").dlg(format!("/dlg/team/{tid}/usage")),
             btn("Remove team from Studio", "delete_outline").cls("flat red").dlg(format!("/dlg/team/{tid}/remove"))
         ),
     )
@@ -276,7 +276,7 @@ fn member(tid: i64, name: &str) -> Res<Reply> {
         h!(
             r#"<div class="row nw g12">{}<div class="col g0"><h2>{}</h2><div class="tx2 t14">Designation: {}</div><div class="muted t12">{}</div></div></div>
 <div class="row low">{}{}</div><div class="row g24">{}</div>{}{}<div class="row">{}{}{}<span class="sp"></span>{}</div>"#,
-            icon(if lead { "star" } else { "smart_toy" }, 32, "#6E7BFF"),
+            icon(if lead { "star" } else { "smart_toy" }, 32, "var(--ink2)"),
             db::display(tid, name),
             name,
             crate::util::head(&a.description, 200),

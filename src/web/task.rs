@@ -13,7 +13,7 @@ fn header(x: &Row) -> Html {
     let label = COLS.iter().find(|(k, _)| *k == st).map_or("Cancelled", |(_, l)| l);
     let paused = work::is_paused(x);
     let (pi, pc) = prio(x.s("priority"));
-    let pill = |body: Html| h!(r#"<span class="pill" style="background:#1f2029;font-weight:400;font-size:13px;height:28px">{}</span>"#, body);
+    let pill = |body: Html| h!(r#"<span class="pill" style="background:var(--hover);font-weight:400;font-size:13px;height:28px">{}</span>"#, body);
     let key = x.s("jira_key");
     h!(
         r#"<div class="col"><div class="row g4 muted t14"><a href="/team/{}">{}</a>{}{}<span>{} #{}</span></div><h1 class="b t24 any" style="line-height:1.35">{}</h1>
@@ -39,11 +39,11 @@ fn header(x: &Row) -> Html {
             each(COLS.iter().filter(|(k, _)| *k != st && *k != "stopped"), |(k, l)| item(l, "").post(format!("/do/task/status/{id}/{k}")).into_html())
         ),
         if paused {
-            btn("Resume", "play_arrow").cls("green").post(format!("/do/task/resume/{id}")).into_html()
+            btn("Resume", "play_arrow").post(format!("/do/task/resume/{id}")).into_html()
         } else {
             when(["todo", "running", "review"].contains(&st), || {
                 btn("Pause", "pause")
-                    .cls("flat amber")
+                    .cls("flat")
                     .post(format!("/do/task/pause/{id}"))
                     .tip("Stop its agent now and keep the task; Resume starts it again (commits already made stay)")
                     .into_html()
@@ -54,14 +54,14 @@ fn header(x: &Row) -> Html {
             .dlg(format!("/dlg/task/cancel/{id}"))
             .tip("Stop it and every unfinished task made from it; it stays in the list as cancelled"),
         btn("Delete", "delete_outline").cls("flat red").dlg(format!("/dlg/task/delete/{id}?back=1")),
-        pill(h!("{}{}", dot(if paused { "#FFB547" } else { color(st) }), if paused { "Paused by you" } else { label })),
+        pill(h!("{}{}", dot(if paused { "var(--mut)" } else { color(st) }), if paused { "Paused by you" } else { label })),
         pill(h!("{}{} priority", icon(pi, 18, pc), x.s("priority"))),
         when(!key.is_empty(), || {
-            let t = tag(key, "#13313F", "#6FD0F2");
+            let t = tag(key, "var(--hover)", "var(--ink2)");
             let url = jira::browse_url(key);
             if url.is_empty() { t } else { h!(r#"<a class="plain" target="_blank" rel="noopener noreferrer" href="{}">{}</a>"#, url, t) }
         }),
-        each(x.s("labels").split(',').map(str::trim).filter(|l| !l.is_empty()), |l| tag(l, "#1E242E", "#B8C0CC"))
+        each(x.s("labels").split(',').map(str::trim).filter(|l| !l.is_empty()), |l| tag(l, "var(--hover)", "var(--ink2)"))
     )
 }
 
@@ -89,7 +89,7 @@ fn plan_card(x: &Row) -> Html {
             line.extend((!after.is_empty()).then(|| format!("after {}", after.join(", "))));
             line.extend((!t(it, "done_when").is_empty()).then(|| format!("done when: {}", t(it, "done_when"))));
             h!(
-                r#"<div style="border-left:3px solid #6E7BFF;background:#1A1F28;border-radius:4px;padding:6px 10px"><div class="sb t14">{}. {}</div><div class="tx2 t12">{}</div>{}</div>"#,
+                r#"<div style="border:1px solid var(--line);background:var(--card);border-radius:8px;padding:10px 12px"><div class="sb t14">{}. {}</div><div class="tx2 t12">{}</div>{}</div>"#,
                 i + 1,
                 t(it, "title"),
                 line.join(" · "),
@@ -103,8 +103,8 @@ fn plan_card(x: &Row) -> Html {
             )
         }),
         when(left > 0, || area("note", "What should change?", "").ph("Needed for Request changes").into_html()),
-        btn(&format!("Approve plan · {} task(s)", tasks.len()), "check").cls("orange").post(to("approve")),
-        when(left > 0, || btn("Request changes", "edit_note").cls("outline grey").post(to("change")).into_html()),
+        btn(&format!("Approve plan · {} task(s)", tasks.len()), "check").post(to("approve")),
+        when(left > 0, || btn("Request changes", "edit_note").cls("outline").post(to("change")).into_html()),
         btn("Reject", "close").cls("flat red").post(to("reject")),
         if left > 0 { format!("{left} change request(s) left") } else { "No change requests left".into() }
     )
@@ -132,15 +132,15 @@ fn needs(x: &Row) -> Html {
             name,
             of,
             db::display(x.i("team_id"), of),
-            btn(&format!("Add {name}"), "person_add").cls("orange").post(format!("/do/task/hire/{id}/1")),
-            btn("Decline", "close").cls("outline grey").post(format!("/do/task/hire/{id}/0"))
+            btn(&format!("Add {name}"), "person_add").post(format!("/do/task/hire/{id}/1")),
+            btn("Decline", "close").cls("outline").post(format!("/do/task/hire/{id}/0"))
         )
     } else if why.starts_with(work::HW_ASK) {
         h!(
             r#"<div class="row low">{}{}{}</div>{}"#,
             input("port", "Port", "").ph(if cfg!(windows) { "e.g. COM9" } else { "e.g. /dev/ttyUSB0" }).sty("width:150px"),
             btn("Connected", "usb").post(format!("/do/task/board/{id}/1")),
-            btn("Not connected: skip the test", "usb_off").cls("outline grey").post(format!("/do/task/board/{id}/0")),
+            btn("Not connected: skip the test", "usb_off").cls("outline").post(format!("/do/task/board/{id}/0")),
             small(if cfg!(windows) {
                 "Use a USB data cable; the port shows in Device Manager → Ports (COM & LPT)."
             } else {
@@ -151,30 +151,30 @@ fn needs(x: &Row) -> Html {
         h!(
             r#"<div class="t14 any">Claude Code hasn't been told it may trust <span class="mono t12">{}</span>. Until then it ignores the team's permission rules in <span class="mono t12">.claude/settings.json</span>. Trusting it is the same as accepting Claude Code's trust dialog. Only do this for a folder whose files you trust.</div><div>{}</div>"#,
             folder,
-            btn("Trust this folder and retry", "verified_user").cls("orange").post(format!("/do/task/trust/{id}"))
+            btn("Trust this folder and retry", "verified_user").post(format!("/do/task/trust/{id}"))
         )
     } else if why.starts_with(work::GONE_ASK) {
         h!(
             r#"<div class="row">{}{}</div>"#,
-            btn("Go on without it", "play_arrow").cls("orange").post(format!("/do/task/without/{id}")),
-            btn("Cancel this task too", "close").cls("outline grey").post(format!("/do/task/cancel/{id}"))
+            btn("Go on without it", "play_arrow").post(format!("/do/task/without/{id}")),
+            btn("Cancel this task too", "close").cls("outline").post(format!("/do/task/cancel/{id}"))
         )
     } else if !pend.is_empty() {
         h!(
             r#"<div class="t14">Allowing this lets the agent use these, for this task only:</div>{}<div>{}</div>"#,
             each(&pend, |p| h!(
-                r#"<div class="mono t13 any sel" style="background:#1a1b22;border-radius:4px;padding:4px 8px">{}{}</div>"#,
+                r#"<div class="mono t13 any sel" style="background:var(--hover);border-radius:4px;padding:4px 8px">{}{}</div>"#,
                 p,
                 when(engine::whole_tool(p), || h!(r#"<span class="warn"> · every use of this tool, not only this one</span>"#))
             )),
-            btn("Allow and retry", "check").cls("orange").post(format!("/do/task/allow/{id}"))
+            btn("Allow and retry", "check").post(format!("/do/task/allow/{id}"))
         )
     } else {
         h!(r#"<div class="muted t14">Answer in the reply box on the right.</div>"#)
     };
     h!(
-        r#"<div class="panel col p16" style="border-color:#F28C1E;background:#2a1c10" data-form><div class="row nw">{}<span class="b warn">Needs you</span></div><div class="t16 any">{}</div>{}{}</div>"#,
-        icon("notifications_active", 24, "#F28C1E"),
+        r#"<div class="panel col p16" style="background:var(--askbg)" data-form><div class="row nw">{}<span class="b warn">Needs you</span></div><div class="t16 any">{}</div>{}{}</div>"#,
+        icon("notifications_active", 24, "var(--ask)"),
         why,
         when(why.starts_with(ai::LIMIT_ASK), || h!("<div>{}</div>", btn("Switch AI and continue", "swap_horiz").dlg(format!("/dlg/ai/limit/{id}")))),
         body
@@ -190,7 +190,7 @@ fn main(x: &Row) -> Html {
     h!(
         r#"<div class="col g12">{}{}{}{}{}{}{}<div class="panel p16">{}{}</div>{}</div>"#,
         when(st == "stopped", || h!(
-            r#"<div class="panel col p16" style="border-color:#FF6B6B"><div class="b bad">Stopped, not finished</div><div class="t16 any">{}</div><div class="muted t13">Tasks that wait for this one don't start. Send a reply to continue it, or start it again as it is.</div><div>{}</div></div>"#,
+            r#"<div class="panel col p16" style="background:var(--badbg)"><div class="b bad">Stopped, not finished</div><div class="t16 any">{}</div><div class="muted t13">Tasks that wait for this one don't start. Send a reply to continue it, or start it again as it is.</div><div>{}</div></div>"#,
             x.s("reason"),
             btn("Start again", "replay").post(format!("/do/task/status/{id}/todo"))
         )),
@@ -207,7 +207,7 @@ fn main(x: &Row) -> Html {
                 rollup_tag(label),
                 done,
                 total,
-                bar((100 * done / total.max(1)) as i64, 6, "#6E7BFF"),
+                bar((100 * done / total.max(1)) as i64, 6, "var(--ink2)"),
                 when(!now.is_empty(), || dots(&format!("Now: {now}"))),
                 fmt(tk),
                 format!("{usd:.2}"),
@@ -250,7 +250,7 @@ fn details(x: &Row) -> Html {
     let row = |ic: &str, label: &str, val: Html| {
         h!(
             r#"<div class="row nw g12 top">{}<div><div class="muted t12">{}</div><div class="t14 any">{}</div></div></div>"#,
-            icon(ic, 18, "#8B94A3"),
+            icon(ic, 18, "var(--mut)"),
             label,
             val
         )
@@ -299,9 +299,9 @@ fn hints(x: &Row) -> Html {
             caption("Suggestion"),
             when(!t(&s, "explain").is_empty(), || h!(r#"<div class="t14">{}</div>"#, t(&s, "explain"))),
             match s["recommend"].as_str() {
-                Some("approve") => h!("<div>{}</div>", tag("Recommend: approve", "#0F2A1C", "#3DD68C")),
-                Some("deny") => h!("<div>{}</div>", tag("Recommend: deny", "#2A1414", "#FF6B6B")),
-                Some("check") => h!("<div>{}</div>", tag("Recommend: check first", "#2A1E0E", "#FFB547")),
+                Some("approve") => h!("<div>{}</div>", tag("Recommend: approve", "var(--okbg)", "var(--ok)")),
+                Some("deny") => h!("<div>{}</div>", tag("Recommend: deny", "var(--badbg)", "var(--bad)")),
+                Some("check") => h!("<div>{}</div>", tag("Recommend: check first", "var(--askbg)", "var(--ask)")),
                 _ => Html::default(),
             },
             when(!t(&s, "why").is_empty(), || small(&t(&s, "why")))
@@ -332,11 +332,11 @@ pub fn page(id: i64) -> Res<Reply> {
         "",
         2,
         h!(
-            r#"<div class="row nw top g16"><div class="col grow g12">{}{}<div class="panel" style="overflow:hidden"><div class="row" style="padding:8px 16px;border-bottom:1px solid #1E242E">{}<span class="b">Activity</span></div><div class="scroll" data-bottom style="height:288px">{}</div></div></div>
+            r#"<div class="row nw top g16"><div class="col grow g12">{}{}<div class="panel" style="overflow:hidden"><div class="row" style="padding:8px 16px;border-bottom:1px solid var(--line)">{}<span class="b">Activity</span></div><div class="scroll" data-bottom style="height:288px">{}</div></div></div>
 <div class="col no-shrink g12" style="width:330px">{}<div class="panel col p16" data-form>{}{}{}{}{}<div class="row">{}{}</div>{}</div>{}{}</div></div>"#,
             live("t-head", header(&x)),
             live("t-main", main(&x)),
-            icon("terminal", 20, "#8B94A3"),
+            icon("terminal", 20, "var(--mut)"),
             live(
                 "t-log",
                 h!(
@@ -395,19 +395,19 @@ pub fn changes(id: i64) -> Html {
     .collect();
     let line = |l: &str| {
         let col = match l.as_bytes() {
-            [b'+', ..] => "color:#3DD68C",
-            [b'-', ..] => "color:#FF6B6B",
-            [b'@', ..] => "color:#A9B1FF",
+            [b'+', ..] => "color:var(--ok)",
+            [b'-', ..] => "color:var(--bad)",
+            [b'@', ..] => "color:var(--ink2)",
             _ => "",
         };
         h!("<div style=\"{}\">{}</div>", col, if l.is_empty() { " " } else { l })
     };
     h!(
         r#"<div class="panel col p16"><div class="row">{}<span class="b">Code changes</span>{}{}{}</div><div class="tx2 t12 any">The team works in its own copy: {}. Your folder is not changed until you merge.</div>{}{}{}{}<div class="row">{}{}{}</div></div>"#,
-        icon("call_split", 20, "#A9B1FF"),
-        tag(&c.branch, "#1E2346", "#A9B1FF"),
+        icon("call_split", 20, "var(--ink2)"),
+        tag(&c.branch, "var(--hover)", "var(--ink2)"),
         when(!c.base.is_empty(), || h!(r#"<span class="muted t14">from {}</span>"#, c.base)),
-        when(!c.pushed_as.is_empty(), || tag(&format!("pushed as {}", c.pushed_as), "#11291F", "#3DD68C")),
+        when(!c.pushed_as.is_empty(), || tag(&format!("pushed as {}", c.pushed_as), "var(--okbg)", "var(--ok)")),
         c.worktree,
         when(none, || h!(r#"<div class="muted t14">No commits yet.</div>"#)),
         each(c.commits.iter().take(12), |[hash, what, at]| h!(r#"<div class="mono t12 any">{}  {} · {}</div>"#, hash, what, at)),
@@ -419,7 +419,7 @@ pub fn changes(id: i64) -> Html {
                 false,
                 h!("Show all changes"),
                 h!(
-                    r#"<div class="mono t12 pre any sel scroll" style="max-height:60vh;background:#0B0E13;border-radius:8px;padding:10px">{}{}</div>"#,
+                    r#"<div class="mono t12 pre any sel scroll" style="max-height:60vh;background:var(--side);border-radius:8px;padding:10px">{}{}</div>"#,
                     each(c.diff.lines(), line),
                     if c.diff.len() >= 300_000 { "… (cut here, too long to show)" } else { "" }
                 )
@@ -427,7 +427,6 @@ pub fn changes(id: i64) -> Html {
         )),
         when(!warn.is_empty(), || h!(r#"<div class="warn t12">{}</div>"#, warn.join(" · "))),
         when(!c.base.is_empty(), || btn(&format!("Merge into {}", c.base), "merge")
-            .cls("orange")
             .off(none || c.busy.is_some() || c.dirty > 0)
             .dlg(format!("/dlg/git/merge/{id}"))
             .into_html()),
@@ -440,7 +439,7 @@ pub fn git_dlg(p: &[&str]) -> Res<Reply> {
     let [what, id] = p else { return Err(NONE.into()) };
     let id = super::id(id);
     let c = clone::changes(id).ok_or("These changes are no longer there.")?;
-    let yes = |label: &str, ic: &str| btn(label, ic).cls("orange").post(format!("/do/changes/{what}/{id}"));
+    let yes = |label: &str, ic: &str| btn(label, ic).post(format!("/do/changes/{what}/{id}"));
     let text = |t: String| h!(r#"<div class="t14 any">{}</div>"#, t);
     match *what {
         "merge" => confirm(

@@ -51,15 +51,15 @@ fn top(x: &Draft, st: &str, more: Html) -> Html {
 fn waiting(rows: &[(Draft, &'static str)]) -> Html {
     let ok = rows.iter().filter(|x| x.1 == "ok").count();
     h!(
-        r#"<div class="panel col g12" style="padding:16px 18px;border-color:#5A4416"><div class="row">{}<span class="b sp">Waiting for your OK · {}</span>{}{}</div>
+        r#"<div class="panel col g12" style="padding:16px 18px"><div class="row">{}<span class="b sp">Waiting for your OK · {}</span>{}{}</div>
 <div class="muted t12">Downloaded from GitHub and security-checked, but not in your library yet. Read each one, then add it or discard it. Teams can't use it until you add it.</div><div style="{}">{}</div></div>"#,
-        icon("pending_actions", 24, "#FFB547"),
+        icon("pending_actions", 24, "var(--ask)"),
         rows.len(),
         when(ok > 0, || btn(&format!("Add {ok} that passed"), "done_all").cls("small").post("/do/library/approve").into_html()),
         btn("Discard all", "").cls("flat small dim").post("/do/library/discardall"),
         CARDS,
         each(rows, |(x, st)| h!(
-            r#"<div class="col p12" style="border-radius:12px;background:var(--card2);border:1px solid var(--line)">{}{}<div class="row" style="margin-top:auto">{}{}<span class="sp"></span>{}</div></div>"#,
+            r#"<div class="col p12" style="border-radius:7px;background:var(--hover);border:1px solid var(--line)">{}{}<div class="row" style="margin-top:auto">{}{}<span class="sp"></span>{}</div></div>"#,
             top(x, st, Html::default()),
             when(*st != "ok", || h!(
                 r#"<div class="warn t12 any">{}</div>"#,
@@ -97,7 +97,7 @@ fn card(x: &Draft, st: &str, inside: &[&str]) -> Html {
 }
 
 fn round(label: &str, on: bool, set: String) -> W {
-    btn(label, "").cls(if on { "small" } else { "outline dim small" }).sty("border-radius:14px").q(set)
+    btn(label, "").cls(if on { "small" } else { "outline dim small" }).sty("border-radius:7px").q(set)
 }
 
 pub fn page(r: &Form) -> Res<Reply> {
@@ -132,8 +132,8 @@ pub fn page(r: &Form) -> Res<Reply> {
         h!(
             r#"<button type="button" class="sb link" aria-pressed="{}" style="background:none;border:0;padding:0 0 8px;border-bottom:2px solid {};color:{}" data-q="{}">{}</button>"#,
             on.to_string(),
-            if on { "#6E7BFF" } else { "transparent" },
-            if on { "#E6E9EF" } else { "#8B94A3" },
+            if on { "var(--ink)" } else { "transparent" },
+            if on { "var(--ink)" } else { "var(--mut)" },
             set,
             text
         )
@@ -143,7 +143,7 @@ pub fn page(r: &Form) -> Res<Reply> {
         "library",
         2,
         h!(
-            r#"<div><h1 class="b t24">Skill library</h1><div class="muted">Skills that are downloaded and security-checked on this PC, ready to add to any team.</div></div>{}{}<div class="row">{}{}</div>{}"#,
+            r#"<div><h1>Skill library</h1><div class="muted">Skills that are downloaded and security-checked on this PC, ready to add to any team.</div></div>{}{}<div class="row">{}{}</div>{}"#,
             live(
                 "lib-top",
                 h!(
@@ -156,7 +156,7 @@ pub fn page(r: &Form) -> Res<Reply> {
             live(
                 "lib-tabs",
                 h!(
-                    r#"<div class="row g24" style="border-bottom:1px solid #1E242E">{}{}</div>"#,
+                    r#"<div class="row g24" style="border-bottom:1px solid var(--line)">{}{}</div>"#,
                     tab(!hot, format!("My library ({})", rows.len()), "view="),
                     tab(hot, "Trending on GitHub".into(), "view=hot")
                 )
@@ -249,7 +249,7 @@ fn trending(r: &Form, mine: &[(Draft, &str)], q: &str, busy: bool) -> Html {
     let n = r.i("n").max(24) as usize;
     h!(
         r#"<div class="col g12"><div class="muted t12">Projects with skills and {}+ stars. Many stars don't make a skill safe: each one you choose is scanned first, and a failed one can't be added to a team. Uses no Claude tokens.</div>{}<div style="{}">{}</div>{}</div>"#,
-        fmt(skills::MIN_STARS),
+        fmt(skills::min_stars()),
         when(found.is_empty() && data.is_object(), || h!(r#"<div class="muted">Nothing found.</div>"#)),
         CARDS,
         each(found.iter().take(n), |x| {
@@ -257,15 +257,15 @@ fn trending(r: &Form, mine: &[(Draft, &str)], q: &str, busy: bool) -> Html {
             let url = format!("https://github.com/{repo}");
             let have = mine.iter().filter(|m| m.0.source.starts_with(&format!("{url}/tree/"))).count();
             h!(
-                r#"<div class="panel col p16"><div class="row nw"><span class="b trunc grow" title="{}">{}</span><span class="mono t12 no-shrink" style="color:#FFB547">★ {}</span></div><div class="tx2 t13" style="{}" title="{}">{}</div>
-<div class="row nw g4 t12">{}<a class="trunc" style="color:#AAB4FF" target="_blank" rel="noopener noreferrer" href="{}">Open on GitHub</a></div><div class="muted t12">About {} new stars a day{}</div><div style="margin-top:auto">{}</div></div>"#,
+                r#"<div class="panel col p16"><div class="row nw"><span class="b trunc grow" title="{}">{}</span><span class="mono t12 no-shrink" style="color:var(--ink2)">★ {}</span></div><div class="tx2 t13" style="{}" title="{}">{}</div>
+<div class="row nw g4 t12">{}<a class="trunc" style="color:var(--ink2)" target="_blank" rel="noopener noreferrer" href="{}">Open on GitHub</a></div><div class="muted t12">About {} new stars a day{}</div><div style="margin-top:auto">{}</div></div>"#,
                 repo,
                 repo,
                 fmt(x["stars"].as_i64().unwrap_or(0)),
                 THREE,
                 text,
                 if text.is_empty() { "No description" } else { &text },
-                icon("open_in_new", 13, "#AAB4FF"),
+                icon("open_in_new", 13, "var(--ink2)"),
                 url,
                 fmt(x["per_day"].as_i64().unwrap_or(0)),
                 if have > 0 { format!(" · {have} in your library") } else { String::new() },

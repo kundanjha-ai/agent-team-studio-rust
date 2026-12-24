@@ -2,7 +2,7 @@
 use super::{Do, Form, NONE, Reply, bare, common::*, dialog, full, html::*, live, there};
 use crate::{assistant as helper, chats, db, db::Row, images, selfupdate, util::*};
 
-const HEAD: &str = "padding:8px 12px;border-bottom:1px solid #1E242E;min-height:52px";
+const HEAD: &str = "padding:8px 12px;border-bottom:1px solid var(--line);min-height:52px";
 
 /// `pop`: alone in its own window.
 fn url(tid: i64, chat: i64, pop: bool) -> String {
@@ -67,7 +67,7 @@ fn inside(tid: i64, chat: i64, pop: bool) -> Html {
     let mem: Vec<String> = c.list("members").iter().map(|m| db::display(tid, m)).collect();
     h!(
         r#"<div class="col g0" style="height:100%"><div class="chat-drag row nw g4 no-shrink" style="{}">{}<div class="col g0 grow"><div class="sb t14 trunc">{}</div><div class="muted t12 trunc" title="{}">{} members: {}</div></div>{}</div>
-<div class="fill scroll" data-bottom>{}</div><div class="col no-shrink p12" style="border-top:1px solid #1E242E" data-form><div class="shots"></div>{}<div class="row nw">{}<span class="sp"></span>{}{}</div><div class="muted t11">Ask: just answers · Do: works on it now · Delegate: the lead plans tasks</div></div></div>"#,
+<div class="fill scroll" data-bottom>{}</div><div class="col no-shrink p12" style="border-top:1px solid var(--line)" data-form><div class="shots"></div>{}<div class="row nw">{}<span class="sp"></span>{}{}</div><div class="muted t11">Ask: just answers · Do: works on it now · Delegate: the lead plans tasks</div></div></div>"#,
         HEAD,
         btn("", "arrow_back").cls("flat round small").tip("All chats").a("data-open", &url(tid, 0, pop)),
         title(tid, &c),
@@ -101,7 +101,7 @@ fn list(tid: i64, pop: bool) -> Html {
                 h!(
                     r#"<div class="row nw g12 link hov p8" style="border-radius:8px" role="button" tabindex="0" data-open="{}">{}<div class="col g0 grow"><div class="sb t13 trunc">{}</div><div class="muted t12 trunc">{}</div></div></div>"#,
                     url(tid, c.id(), pop),
-                    badge_icon(ic, 28, "#1A2030", "#A9B1FF"),
+                    badge_icon(ic, 28, "var(--hover)", "var(--ink2)"),
                     title(tid, &c),
                     last.map_or("No messages yet".into(), |l| format!("{}: {}", l.s("who"), head(&images::hide(l.s("text"), "(image)"), 60)))
                 )
@@ -125,7 +125,7 @@ fn yours(m: &Row, meta: &str) -> Html {
 
 fn theirs(m: &Row, face: Html, who: &str, meta: &str) -> Html {
     h!(
-        r#"<div class="row nw top">{}<div class="col g4 grow" style="align-items:flex-start"><div class="row nw g4 muted t11"><span><b style="color:#E6E9EF;font-weight:600">{}</b> · {}</span>{}</div><div class="bub theirs sel">{}</div></div></div>"#,
+        r#"<div class="row nw top">{}<div class="col g4 grow" style="align-items:flex-start"><div class="row nw g4 muted t11"><span><b style="color:var(--ink);font-weight:600">{}</b> · {}</span>{}</div><div class="bub theirs sel">{}</div></div></div>"#,
         face,
         who,
         meta,
@@ -210,14 +210,19 @@ fn talk() -> Html {
             if m.s("who") == "You" {
                 yours(m, &at)
             } else {
-                theirs(m, badge_icon(if own { "smart_toy" } else { "bolt" }, 26, "#2B2F5C", "#A9B1FF"), if own { "Assistant" } else { "Done by the app" }, &at)
+                theirs(
+                    m,
+                    badge_icon(if own { "smart_toy" } else { "bolt" }, 26, "var(--hover)", "var(--ink2)"),
+                    if own { "Assistant" } else { "Done by the app" },
+                    &at,
+                )
             }
         }),
         each(helper::asks(), |a| h!(
-            r#"<div class="panel col p16" style="border-color:#F28C1E;background:#2a1c10"><div class="t14 pre any">{}</div><div class="row">{}{}</div></div>"#,
+            r#"<div class="panel col p16" style="border-color:var(--ask);background:var(--askbg)"><div class="t14 pre any">{}</div><div class="row">{}{}</div></div>"#,
             a.text,
-            btn("Do it", "check").cls("orange").post(format!("/do/assistant/yes/{}", a.id)),
-            btn("No", "close").cls("outline grey").post(format!("/do/assistant/no/{}", a.id))
+            btn("Do it", "check").post(format!("/do/assistant/yes/{}", a.id)),
+            btn("No", "close").cls("outline").post(format!("/do/assistant/no/{}", a.id))
         )),
         if helper::typing() || busy.is_some() {
             dots(&format!("Assistant is {}…", busy.unwrap_or("thinking")))
@@ -239,10 +244,10 @@ pub fn assistant() -> Res<Reply> {
         "assistant",
         2,
         h!(
-            r#"<div class="col g12 fill w100" style="max-width:900px;margin:0 auto;padding:20px 24px 16px"><div class="row nw g12 no-shrink">{}<div class="col g0"><h1 class="b t20">Studio assistant</h1><div class="muted t13">Ask about your teams, or tell it what to do: create a team, add or rename teammates, give work, start or pause a team, switch auto-approval.</div></div></div>
+            r#"<div class="col g12 fill w100" style="max-width:900px;margin:0 auto;padding:20px 24px 16px"><div class="row nw g12 no-shrink">{}<div class="col g0"><h1>Studio assistant</h1><div class="muted t13">Ask about your teams, or tell it what to do: create a team, add or rename teammates, give work, start or pause a team, switch auto-approval.</div></div></div>
 <div class="panel chat fill scroll" data-bottom>{}</div><div class="col no-shrink" data-form><div class="shots"></div><div class="row nw low">{}{}{}</div></div>
 <div class="row no-shrink nw"><span class="muted t11 grow">Each message uses the assistant once (about 5–15K tokens). It can't delete anything or trust folders, and asks you before it approves, answers or creates a team. To change the Studio itself, ask e.g. “add a button that…”.</span>{}</div></div>"#,
-            badge_icon("smart_toy", 40, "#2B2F5C", "#A9B1FF"),
+            badge_icon("smart_toy", 40, "var(--hover)", "var(--ink2)"),
             live("talk", talk()),
             area("text", "", "").a("rows", "1").a("aria-label", "Message").ph("Ask or tell the assistant…").a("data-enter", "").cls("grow").a("autofocus", ""),
             pics_button("studio", true),

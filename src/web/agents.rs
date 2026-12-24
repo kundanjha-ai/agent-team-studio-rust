@@ -2,28 +2,16 @@
 use super::{Do, Form, Reply, common::*, dialog, html::*, live, page as a_page, there};
 use crate::{ai, db, db::Row, util::*, work};
 
-pub fn look(kind: &str) -> (&'static str, &'static str, &'static str) {
-    match kind {
-        "claude" => ("#3A2418", "#F0B48C", "C"),
-        "codex" => ("#13302A", "#7FD1B9", "X"),
-        "gemini" => ("#1A2340", "#9DB4FF", "G"),
-        "opencode" => ("#2A2140", "#C9A8FF", "O"),
-        "custom" => ("#1E242E", "#B8C0CC", "$"),
-        _ => ("#1E242E", "#B8C0CC", "?"),
-    }
-}
-
 fn ai_badge(kind: &str, size: i64) -> Html {
-    let (bg, fg, letter) = look(kind);
-    h!(
-        r#"<div class="av" aria-hidden="true" style="width:{}px;height:{}px;background:{};color:{};font-size:{}px">{}</div>"#,
-        size,
-        size,
-        bg,
-        fg,
-        size / 2,
-        letter
-    )
+    let (letter, hue) = match kind {
+        "claude" => ("C", "pnk"),
+        "codex" => ("X", "ok"),
+        "gemini" => ("G", "run"),
+        "opencode" => ("O", "vio"),
+        "custom" => ("$", "cyn"),
+        _ => ("?", "mut"),
+    };
+    face(hue, size, "", letter)
 }
 
 /// An account's row: installed, signed in, tokens today. Text and colour.
@@ -31,13 +19,13 @@ fn state(a: &Row) -> (String, &'static str) {
     let kind = a.s("kind");
     if !ai::installed(kind, Some(a)) {
         let t = if kind == "custom" { "Command not found on this PC".into() } else { format!("Not installed: {}", ai::install_hint(kind)) };
-        return (t, "#FFB547");
+        return (t, "var(--ask)");
     }
     let today = format!("{} tokens today", fmt(ai::tokens_today(a.id())));
     match ai::signed_in(a) {
-        Some(false) => ("Not signed in: press Sign in".into(), "#FFB547"),
-        Some(true) => (format!("Signed in · {today}"), "#3DD68C"),
-        None => (format!("Sign-in not checked · {today}"), "#B8C0CC"),
+        Some(false) => ("Not signed in: press Sign in".into(), "var(--ask)"),
+        Some(true) => (format!("Signed in · {today}"), "var(--ok)"),
+        None => (format!("Sign-in not checked · {today}"), "var(--ink2)"),
     }
 }
 
@@ -60,11 +48,11 @@ pub fn switch(tid: i64) -> Html {
     let t = db::team(tid);
     let acct = t.as_ref().map_or_else(ai::default, ai::for_team);
     let face = h!(
-        r#"{}<span class="col g0" style="text-align:left;line-height:1.2"><span class="muted t11">{}</span><span class="t13 sb" style="color:#E6EAF0">{}</span></span>{}"#,
+        r#"{}<span class="col g0" style="text-align:left;line-height:1.2"><span class="muted t11">{}</span><span class="t13 sb" style="color:var(--ink)">{}</span></span>{}"#,
         ai_badge(kind_of(acct.as_ref()), 22),
         if t.is_some() { "This team's AI" } else { "Studio AI (default)" },
         named(acct.as_ref(), t.as_ref().map_or("", |t| t.s("ai_model"))),
-        icon("expand_more", 18, "#8B94A3")
+        icon("expand_more", 18, "var(--mut)")
     );
     menu(
         "ai",
@@ -82,14 +70,14 @@ pub fn switch_menu(tid: i64) -> Html {
         let click = if usable { h!(r#"data-post="/do/ai/pick/{}?team={}""#, id, tid) } else { h!(r#"data-post="/do/ai/missing/{}""#, id) };
         h!(
             r#"<div class="row nw g12 link hov" style="padding:6px 8px;min-height:48px;border-radius:8px;border:1px solid {}" {}>{}<div class="col g0 grow"><div class="t13 sb trunc">{}</div><div class="t12 any" style="color:{}">{}</div></div>{}{}</div>"#,
-            if id == chosen { "#6E7BFF" } else { "transparent" },
+            if id == chosen { "var(--edge)" } else { "transparent" },
             click,
             ai_badge(kind, 28),
             name,
             color,
             note,
             when(sign, || btn("Sign in", "").cls("flat amber small").post(format!("/do/ai/login/{id}")).into_html()),
-            when(id == chosen, || icon("check", 18, "#6E7BFF"))
+            when(id == chosen, || icon("check", 18, "var(--ink)"))
         )
     };
     let kind = kind_of(acct.as_ref());
@@ -113,7 +101,7 @@ pub fn switch_menu(tid: i64) -> Html {
             kind_of(ai::default().as_ref()),
             "Use Studio default",
             &format!("Now: {}", ai::label(ai::default().as_ref())),
-            "#8B94A3",
+            "var(--mut)",
             true,
             false
         )),
@@ -150,7 +138,7 @@ pub fn dlg(p: &[&str], _: &Form) -> Res<Reply> {
             r#"<div class="row nw g12">{}<div class="col g0"><h2>{} reached its limit</h2><div class="muted t13">{} · task #{} stopped</div></div></div>
 <div class="tx2 t14">Switch this team to another account? The stopped task starts again there with its notes so far. Other teams keep running.</div>{}{}{}
 <div class="row right">{}{}{}</div>"#,
-            icon("warning", 26, "#FFB547"),
+            icon("warning", 26, "var(--ask)"),
             ai::label(cur.as_ref()),
             team.s("name"),
             x.id(),
@@ -158,7 +146,7 @@ pub fn dlg(p: &[&str], _: &Form) -> Res<Reply> {
             when(ok.is_empty(), || h!(r#"<div class="warn">No other account is ready. Add or sign in to one under Manage accounts.</div>"#)),
             each(&no, |a| h!(r#"<div class="muted t12">{}: {}</div>"#, a.s("name"), state(a).0)),
             btn("Manage accounts", "").cls("flat dim").go("/accounts"),
-            btn("Wait for reset", "").cls("outline grey").js("close"),
+            btn("Wait for reset", "").cls("outline").js("close"),
             when(!ok.is_empty(), || btn("Switch and continue", "").post(format!("/do/ai/switch/{}", x.id())).into_html())
         ),
     )
@@ -197,7 +185,7 @@ pub fn page() -> Res<Reply> {
             i + 1,
             ibtn("arrow_upward", "Earlier in the backup order").cls("small").post(format!("/do/ai/up/{id}")),
             ibtn("arrow_downward", "Later in the backup order").cls("small").post(format!("/do/ai/down/{id}")),
-            when(a.s("kind") != "custom", || btn("Sign in", "").cls("outline grey small").post(format!("/do/ai/login/{id}")).into_html()),
+            when(a.s("kind") != "custom", || btn("Sign in", "").cls("outline small").post(format!("/do/ai/login/{id}")).into_html()),
             ibtn("delete_outline", "Remove from Studio (its teams go back to the default; the login folder stays on disk)").post(format!("/do/ai/remove/{id}"))
         )
     });
@@ -207,7 +195,7 @@ pub fn page() -> Res<Reply> {
         "settings",
         5,
         h!(
-            r#"<div class="col g16" style="max-width:1000px"><a href="/settings" class="muted t13">Studio settings</a><h1 class="t24">AI accounts</h1>
+            r#"<div class="col g16" style="max-width:1000px"><a href="/settings" class="muted t13">Studio settings</a><h1>AI accounts</h1>
 <div class="muted t14">Each account signs in once, in its own window or your browser, and keeps its own login folder, so two Claude IDs never mix. Studio never sees your password. Use only accounts you're allowed to use (your own or your company's).</div>
 <div class="panel x-scroll">{}</div>
 <div class="muted t12">Backup order: when an account runs out of tokens, Studio offers (or switches to) the next ready one in this order.</div>

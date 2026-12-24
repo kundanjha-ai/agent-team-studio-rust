@@ -8,34 +8,34 @@ use std::sync::Mutex;
 /// A check's state: colour, its name, what it means.
 pub fn security(state: &str) -> (&'static str, &'static str, &'static str) {
     match state {
-        "ok" => ("#3DD68C", "Green", "Passed"),
-        "blocked" => ("#F87171", "Red", "Failed"),
-        "kept" => ("#F28C1E", "Orange", "Failed, you keep it"),
-        "changed" => ("#F28C1E", "Orange", "Changed, check again"),
-        "new" => ("#8B94A3", "Grey", "Not checked yet"),
-        _ => ("#8B94A3", "Grey", "No skills"),
+        "ok" => ("var(--ok)", "Green", "Passed"),
+        "blocked" => ("var(--bad)", "Red", "Failed"),
+        "kept" => ("var(--ask)", "Orange", "Failed, you keep it"),
+        "changed" => ("var(--ask)", "Orange", "Changed, check again"),
+        "new" => ("var(--mut)", "Grey", "Not checked yet"),
+        _ => ("var(--mut)", "Grey", "No skills"),
     }
 }
 
 pub fn score_badge(r: &Value, color: &str) -> Html {
     let n = r["score"].as_i64().map_or("–".to_string(), |n| n.to_string());
     h!(
-        r#"<span class="tag" style="min-width:40px;justify-content:center;background:{};color:#0B0E13;font-size:13px" title="Risk score: 0 is safest, 100 is riskiest">{}</span>"#,
+        r#"<span class="tag" style="min-width:40px;justify-content:center;background:{};color:var(--bg);font-size:13px" title="Risk score: 0 is safest, 100 is riskiest">{}</span>"#,
         color,
         n
     )
 }
 
 fn pass_color(blocked: bool) -> &'static str {
-    if blocked { "#F87171" } else { "#3DD68C" }
+    if blocked { "var(--bad)" } else { "var(--ok)" }
 }
 
 /// Where a skill came from; a GitHub one opens its page.
 pub fn source_tag(text: &str) -> Html {
     if let Some(c) = re(r"^(?:From )?(https://github\.com/([\w.-]+/[\w.-]+)/tree/\S+)").captures(text) {
         return h!(
-            r##"<span class="row nw g4 t12">{}<a class="trunc" style="color:#AAB4FF" target="_blank" rel="noopener noreferrer" href="{}" title="{}">GitHub · {}</a></span>"##,
-            icon("open_in_new", 13, "#AAB4FF"),
+            r##"<span class="row nw g4 t12">{}<a class="trunc" style="color:var(--ink2)" target="_blank" rel="noopener noreferrer" href="{}" title="{}">GitHub · {}</a></span>"##,
+            icon("open_in_new", 13, "var(--ink2)"),
             &c[1],
             text,
             &c[2]
@@ -49,7 +49,7 @@ pub fn source_tag(text: &str) -> Html {
         "edit_note"
     };
     let (say, tip) = if text.is_empty() { ("Source not recorded", "Added before the Studio saved this") } else { (text, text) };
-    h!(r#"<span class="row nw g4 t12">{}<span class="muted trunc" title="{}">{}</span></span>"#, icon(ic, 13, "#8B94A3"), tip, say)
+    h!(r#"<span class="row nw g4 t12">{}<span class="muted trunc" title="{}">{}</span></span>"#, icon(ic, 13, "var(--mut)"), tip, say)
 }
 
 pub fn findings(r: &Value) -> Html {
@@ -121,11 +121,11 @@ fn required(rows: &[Check]) -> Html {
     let line = |t: &str, ic: &str, c: &str| h!(r#"<div class="row nw top">{}<div class="t14">{}</div></div>"#, icon(ic, 18, c), t);
     h!(
         r#"<div class="t14 b">What is required</div>{}{}"#,
-        each(&todo, |t| line(t, "error_outline", "#FFB547")),
+        each(&todo, |t| line(t, "error_outline", "var(--ask)")),
         when(todo.is_empty(), || line(
             if rows.is_empty() { "Nothing: there are no skills to check." } else { "Nothing. Every skill passed, or you decided to keep it." },
             "check_circle",
-            "#3DD68C"
+            "var(--ok)"
         ))
     )
 }
@@ -359,7 +359,7 @@ pub fn dlg(p: &[&str], r: &Form) -> Res<Reply> {
                 })
                 .collect();
             let need = if old.is_empty() { String::new() } else { alts::need_of(tid, old) };
-            let stars = fmt(skills::MIN_STARS);
+            let stars = fmt(skills::min_stars());
             let cost = match *how {
                 "library" => "Already downloaded and checked. Uses no Claude tokens.".to_string(),
                 "find" => format!("Searches GitHub repos with {stars}+ stars and scans the best 3. Uses about 30–50K tokens."),

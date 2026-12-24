@@ -1,5 +1,5 @@
 //! The side menu, the panel with all open tasks, and the notes about what needs you.
-use super::{Do, Form, agents, common::*, html::*, live};
+use super::{Do, Form, common::*, html::*, live};
 use crate::{ai, db, db::Row, engine, util::*};
 use serde_json::{Value, json};
 
@@ -14,18 +14,51 @@ pub fn zoom(p: &[&str]) -> Do {
     Do::new().zoom(z)
 }
 
+/// The themes: key, name and the two colours of its button. Their colours are in app.css. The first is the default.
+pub const THEMES: [(&str, &str, &str, &str); 4] = [
+    ("aurora", "Aurora", "#0c0f1d", "#6357f0"),
+    ("ocean", "Ocean", "#073b44", "#66e3d2"),
+    ("honey", "Honey", "#ffd300", "#3a10e5"),
+    ("canvas", "Canvas", "#c7b9ff", "#ff9d8d"),
+];
+
+pub fn theme() -> &'static str {
+    let now = db::setting("theme");
+    THEMES.iter().find(|t| t.0 == now).unwrap_or(&THEMES[0]).0
+}
+
+pub fn set_theme(p: &[&str]) -> Res<Do> {
+    let t = THEMES.iter().find(|t| p == [t.0]).ok_or(super::NONE)?.0;
+    db::set_setting("theme", t);
+    Ok(Do::new().theme(t))
+}
+
+pub fn themes() -> Html {
+    h!(
+        r#"<div role="group" aria-label="Theme" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px">{}</div>"#,
+        each(THEMES, |(key, name, a, b)| h!(
+            r#"<button type="button" class="sw" aria-pressed="{}" data-post="/do/theme/{}"><i aria-hidden="true" style="background:linear-gradient(135deg,{} 50%,{} 50%)"></i>{}</button>"#,
+            (key == theme()).to_string(),
+            key,
+            a,
+            b,
+            name
+        ))
+    )
+}
+
 /// Teams being made, under the New team button, until you open the finished team or close the card.
 fn new_teams() -> Html {
     let rows = db::q("SELECT id, folder, status, proposal, team_id, since FROM creations WHERE hidden=0 ORDER BY id DESC LIMIT 3", []);
     each(rows, |c| {
         let (color, text) = match c.s("status") {
-            "thinking" => ("#AAB4FF", "Designing…"),
-            "interview" => ("#FFB547", "Answer its questions"),
-            "proposal" => ("#FFB547", "Review the design"),
-            "building" => ("#AAB4FF", "Building…"),
-            "done" => ("#3DD68C", "Ready, click to open"),
-            "error" => ("#F87171", "Stopped, click to see why"),
-            x => ("#5B6473", x),
+            "thinking" => ("var(--run)", "Designing…"),
+            "interview" => ("var(--ask)", "Answer its questions"),
+            "proposal" => ("var(--ask)", "Review the design"),
+            "building" => ("var(--run)", "Building…"),
+            "done" => ("var(--ok)", "Ready, click to open"),
+            "error" => ("var(--bad)", "Stopped, click to see why"),
+            x => ("var(--faint)", x),
         };
         let busy = ["thinking", "building"].contains(&c.s("status"));
         let min = (now() - c.f("since")) as i64 / 60;
@@ -34,8 +67,7 @@ fn new_teams() -> Html {
             _ => name_of(c.s("folder")),
         };
         h!(
-            r#"<div class="row nw link" style="background:#151A22;border:1px solid {}55;border-radius:8px;padding:8px;margin-top:8px" data-go="{}">{}<div class="col g0 grow"><div class="sb t13 trunc" title="{}">{}</div><div class="t12" style="color:{}">{}{}</div></div>{}</div>"#,
-            color,
+            r#"<div class="row nw link" style="background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-top:8px" data-go="{}">{}<div class="col g0 grow"><div class="sb t13 trunc" title="{}">{}</div><div class="t12" style="color:{}">{}{}</div></div>{}</div>"#,
             if c.s("status") == "done" { format!("/team/{}", c.i("team_id")) } else { format!("/create/{}", c.id()) },
             if busy { Html(r#"<span class="spin"></span>"#.into()) } else { dot(color) },
             name,
@@ -60,35 +92,35 @@ pub fn act(p: &[&str]) -> Res<Do> {
 
 fn teams(here: &str) -> Html {
     let shown = db::q("SELECT id, name, running, group_id, ai_account FROM teams WHERE hidden=0 ORDER BY name", []);
+    let waits = db::q("SELECT team_id, COUNT(*) n FROM tasks WHERE status='needs_you' GROUP BY team_id", []);
     let many = ai::all_accounts().len() > 1;
     let team = |t: &&Row| {
         let acct = if many { ai::for_team(t) } else { None };
         h!(
-            r#"<a class="navlink plain{}" href="/team/{}">{}<span class="trunc">{}</span>{}</a>"#,
+            r#"<a class="navlink plain{}" href="/team/{}">{}<span class="trunc grow">{}</span><span class="row nw g6 no-shrink">{}{}</span></a>"#,
             if here == format!("team{}", t.id()) { " on" } else { "" },
             t.id(),
-            dot(if t.on("running") { "#3DD68C" } else { "#5B6473" }),
+            run_dot(t.on("running")),
             t.s("name"),
-            each(acct, |a| h!(
-                r#"<span class="ml no-shrink t11" style="color:{}" title="{}">{}</span>"#,
-                agents::look(a.s("kind")).1,
-                a.s("name"),
-                a.s("name").split(" · ").next().unwrap_or("")
-            ))
+            each(acct, |a| h!(r#"<span class="muted t12" title="{}">{}</span>"#, a.s("name"), a.s("name").split(" · ").next().unwrap_or(""))),
+            match waits.iter().find(|w| w.i("team_id") == t.id()) {
+                Some(w) => h!(r#"<span class="warn t13" title="Tasks that need you">{} waiting</span>"#, w.i("n")),
+                None => when(!t.on("running"), || h!(r#"<span class="muted t13">Paused</span>"#)),
+            }
         )
     };
     let loose: Vec<&Row> = shown.iter().filter(|t| t.i("group_id") == 0).collect();
     let hidden = db::num("SELECT COUNT(*) FROM teams WHERE hidden=1", []);
     h!(
         r#"{}{}{}"#,
-        when(!loose.is_empty(), || h!(r#"<div class="eyebrow" style="padding:0 8px 4px">Teams</div>{}"#, each(&loose, team))),
+        when(!loose.is_empty(), || h!(r#"<div class="eyebrow" style="padding:0 10px 4px">Teams</div>{}"#, each(&loose, team))),
         each(db::q("SELECT id, name FROM groups ORDER BY name", []), |g| {
             let mine: Vec<&Row> = shown.iter().filter(|t| t.i("group_id") == g.id()).collect();
             h!(
-                r#"<a class="row nw plain" style="padding:12px 8px 4px" href="/group/{}" title="Open the group"><span class="eyebrow trunc">{}</span>{}</a>{}{}"#,
+                r#"<a class="row nw plain" style="padding:12px 10px 4px" href="/group/{}" title="Open the group"><span class="eyebrow trunc">{}</span>{}</a>{}{}"#,
                 g.id(),
                 g.s("name"),
-                icon("chevron_right", 14, "#8B94A3"),
+                icon("chevron_right", 14, "var(--mut)"),
                 each(&mine, team),
                 when(mine.is_empty(), || h!(r#"<div class="muted t12" style="padding:0 12px">No teams yet</div>"#))
             )
@@ -104,9 +136,7 @@ pub fn left(r: &Form) -> Html {
     }
     let n = db::num("SELECT COUNT(*) FROM tasks WHERE status='needs_you'", []);
     let link = |ic: &str, label: &str, href: &str, key: &str| {
-        let badge = when(label == "Needs you" && n > 0, || {
-            h!(r#"<span class="pill ml" style="height:20px;padding:0 7px;background:#2A1E0E;color:#FFB547;font-size:11px">{}</span>"#, n)
-        });
+        let badge = when(label == "Needs you" && n > 0, || h!(r#"<span class="warn ml sb">{}</span>"#, n));
         let on = Html(if !key.is_empty() && key == here { r#" on" aria-current="page"#.into() } else { String::new() });
         h!(r#"<a class="navlink plain{}" href="{}">{}<span>{}</span>{}</a>"#, on, href, icon(ic, 18, ""), label, badge)
     };
@@ -114,20 +144,20 @@ pub fn left(r: &Form) -> Html {
     let live_n: i64 = now.iter().sum();
     let today = live_n + db::num("SELECT COALESCE(SUM(tokens),0) FROM usage WHERE ts>?", [crate::util::now() - 86400.0]);
     h!(
-        r#"<a class="row nw plain" href="/">{}<span class="col g0"><span class="b t15">Agent Team Studio</span><span class="muted t12">AI teams for your work</span></span></a>
-<div>{}{}</div>{}{}<div class="sp"></div>{}<div class="row nw">{}{}{}</div>"#,
-        badge_icon("hub", 32, "#6E7BFF", "#fff"),
-        btn("New team", "add").cls("w100 main").sty("height:40px").go("/create"),
+        r#"<a class="row nw plain" style="padding:0 8px" href="/">{}<span class="b t15">Agent Team Studio</span></a>
+<div>{}{}</div>{}{}<div class="sp"></div><div class="col hr" style="padding-top:12px">{}<div class="row nw" style="justify-content:space-between">{}{}{}</div></div>"#,
+        icon("hub", 24, "var(--run)"),
+        btn("New team", "add").cls("w100").go("/create"),
         live("side-new", new_teams()),
         live(
             "side-nav",
             h!(
-                "{}{}{}{}{}{}",
+                r#"<div class="col g2">{}{}{}{}{}{}</div>"#,
                 link("home", "Home", "/", "home"),
-                link("view_list", "All teams", "/teams", "teams"),
-                link("local_library", "Skill library", "/library", "library"),
-                link("event_repeat", "Schedules", "/schedules", "schedules"),
                 link("notifications", "Needs you", "/#attention", ""),
+                link("view_list", "All teams", "/teams", "teams"),
+                link("event_repeat", "Schedules", "/schedules", "schedules"),
+                link("local_library", "Skill library", "/library", "library"),
                 link("settings", "Studio settings", "/settings", "settings")
             )
         ),
@@ -135,14 +165,14 @@ pub fn left(r: &Form) -> Html {
         live(
             "side-tokens",
             h!(
-                r#"<div class="col g4 t12" style="padding:12px;border-radius:8px;background:#151A22;border:1px solid #1E242E"><div class="row"><span class="muted sp">Tokens today</span><span>{}</span></div>{}</div>"#,
+                r#"<div class="col g0" style="padding:0 10px"><div class="row"><span class="muted sp">Tokens today</span><span class="num sb">{}</span></div>{}</div>"#,
                 fmt(today),
-                when(!now.is_empty(), || h!(r#"<div class="good">⚡ {} in {} running now</div>"#, fmt(live_n), now.len()))
+                when(!now.is_empty(), || h!(r#"<div class="muted t13 num">{} in {} running now</div>"#, fmt(live_n), now.len()))
             )
         ),
-        btn("A−", "").cls("outline dim grow").sty("padding:4px").tip("Smaller text").post("/do/zoom/down"),
-        btn("A+", "").cls("outline dim grow").sty("padding:4px").tip("Larger text").post("/do/zoom/up"),
-        btn("", "view_sidebar").cls("outline dim grow").sty("padding:4px").tip("All open tasks").js("right")
+        btn("A−", "").cls("flat round").tip("Smaller text").post("/do/zoom/down"),
+        btn("A+", "").cls("flat round").tip("Larger text").post("/do/zoom/up"),
+        ibtn("view_sidebar", "All open tasks").js("right")
     )
 }
 

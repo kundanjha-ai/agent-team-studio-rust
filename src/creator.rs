@@ -285,7 +285,7 @@ fn arr<'a>(v: &'a Value, k: &str) -> &'a [Value] {
 }
 
 /// Give each teammate the skills chosen in the review. One that fails is skipped and told.
-fn add_skills(tid: i64, agents: &[Value], log: &dyn Fn(&str)) {
+pub fn add_skills(tid: i64, agents: &[Value], log: &dyn Fn(&str)) {
     let path = db::get_team(tid).s("path").to_string();
     let have: HashMap<String, PathBuf> = T::agents(&path).into_iter().map(|a| (a.name, a.file)).collect();
     let mut bad = BTreeSet::new();
@@ -419,14 +419,10 @@ fn run_build(id: i64, design: &Value) {
     scan::adopt(tid);
     add_skills(tid, arr(design, "agents"), &|m| say(id, "Agent Creator", m));
     team_tests::set_criteria(tid, work::texts(&design["good"]), work::texts(&design["critical"]), &work::text(&design["pass_mark"]));
-    if old.is_none() {
-        let model = db::pref("new_lead_model");
-        if !model.is_empty() {
-            db::ex("UPDATE teams SET lead_model=? WHERE id=?", (model, tid));
-        }
-        if let Ok(g) = db::setting(&format!("create_group:{id}")).parse::<i64>() {
-            db::ex("UPDATE teams SET group_id=? WHERE id=?", [g, tid]);
-        }
+    if old.is_none()
+        && let Ok(g) = db::setting(&format!("create_group:{id}")).parse::<i64>()
+    {
+        db::ex("UPDATE teams SET group_id=? WHERE id=?", [g, tid]);
     }
     if let Some(v) = db::one("SELECT v FROM settings WHERE k=?", [format!("create_tools:{id}")]) {
         db::set_tools(tid, v.s("v").split(',')); // what you ticked when creating it
@@ -552,7 +548,7 @@ const AGENT_KEYS: [&str; 19] = [
 ];
 
 /// "Read, Bash(a, b)" -> its items; commas inside brackets don't split.
-fn split_tools(v: &str) -> Vec<String> {
+pub fn split_tools(v: &str) -> Vec<String> {
     let (mut out, mut cur, mut deep) = (vec![], String::new(), 0);
     for c in v.chars().chain([',']) {
         match c {

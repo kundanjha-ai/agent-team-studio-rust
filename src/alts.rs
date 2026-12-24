@@ -394,7 +394,7 @@ fn find(tid: i64, slot: &str, need: &str, link: &str) {
         }
     }
     if fresh.is_empty() {
-        let why = if notes.is_empty() { "no other skill with 20K+ stars was found." } else { "these could not be used." };
+        let why = if notes.is_empty() { "no other skill with enough stars was found." } else { "these could not be used." };
         notes.insert(0, format!("Nothing new to add: {why} You can create one instead."));
     }
     if !err.is_empty() {

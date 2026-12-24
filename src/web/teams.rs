@@ -29,8 +29,8 @@ pub fn all(_r: &Form) -> Res<Reply> {
         let mine: Vec<&Row> = teams.iter().filter(|t| t.i("group_id") == gid).collect();
         when(gid > 0 || !mine.is_empty(), || {
             h!(
-                r#"<div class="panel"><div class="row nw" style="padding:12px 16px;border-bottom:1px solid #1E242E">{}<span class="sb t15 trunc">{}</span><span class="muted t12 sp">{} team{}</span>{}</div>{}{}</div>"#,
-                icon(if gid > 0 { "workspaces" } else { "inbox" }, 18, "#8B94A3"),
+                r#"<div class="panel"><div class="row nw" style="padding:12px 16px;border-bottom:1px solid var(--line)">{}<span class="sb t15 trunc">{}</span><span class="muted t12 sp">{} team{}</span>{}</div>{}{}</div>"#,
+                icon(if gid > 0 { "workspaces" } else { "inbox" }, 18, "var(--mut)"),
                 name,
                 mine.len(),
                 s(mine.len()),
@@ -44,12 +44,12 @@ pub fn all(_r: &Form) -> Res<Reply> {
                     r#"<div class="muted t13" style="padding:12px 16px">No teams yet. Pick this group for a team below or in its Settings.</div>"#
                 )),
                 each(&mine, |t| h!(
-                    r#"<div class="row g12" style="padding:8px 16px;border-bottom:1px solid #1E242E;{}">{}<div class="col g0" style="flex:1 1 220px"><div class="sb trunc">{}</div><div class="mono muted t11 trunc">{}</div></div>{}{}{}{}</div>"#,
+                    r#"<div class="row g12" style="padding:8px 16px;border-bottom:1px solid var(--line);{}">{}<div class="col g0" style="flex:1 1 220px"><div class="sb trunc">{}</div><div class="mono muted t11 trunc">{}</div></div>{}{}{}{}</div>"#,
                     if t.on("hidden") { "opacity:.55" } else { "" },
-                    dot(if t.on("running") { "#3DD68C" } else { "#5B6473" }),
+                    dot(if t.on("running") { "var(--run)" } else { "var(--faint)" }),
                     t.s("name"),
                     t.s("path"),
-                    tag(if t.on("running") { "Running" } else { "Paused" }, "#1E242E", "#B8C0CC"),
+                    tag(if t.on("running") { "Running" } else { "Paused" }, "var(--hover)", "var(--ink2)"),
                     select("group", "", &opts, &gid.to_string()).sty("width:200px").a("aria-label", "Group").change(format!("/do/teams/group/{}", t.id())),
                     switch("hidden", "Hidden", t.on("hidden"))
                         .tip("Hidden teams still work; they just leave the sidebar and Home")
@@ -64,8 +64,8 @@ pub fn all(_r: &Form) -> Res<Reply> {
         "teams",
         5,
         h!(
-            r#"<div class="row g12 low"><div class="col g4 sp"><h1 class="b t24">All teams</h1><div class="muted">Every team, hidden ones too. Put teams in groups such as Development or HR & management, and hide the ones you don't need in the sidebar.</div></div>{}</div>{}"#,
-            btn("Create team group", "workspaces").cls("outline grey").dlg("/dlg/teams/group"),
+            r#"<div class="row g12 low"><div class="col g4 sp"><h1>All teams</h1><div class="muted">Every team, hidden ones too. Put teams in groups such as Development or HR & management, and hide the ones you don't need in the sidebar.</div></div>{}</div>{}"#,
+            btn("Create team group", "workspaces").cls("outline").dlg("/dlg/teams/group"),
             live("all", h!(r#"<div class="col g16">{}{}</div>"#, each(&groups, |g| block(g.id(), g.s("name"))), block(0, "Not in a group")))
         ),
     )
@@ -80,13 +80,13 @@ pub fn group(gid: i64) -> Res<Reply> {
     let mts = db::q("SELECT * FROM meetings WHERE group_id=? ORDER BY id DESC", [gid]);
     let title = |t: &str| h!(r#"<div class="b" style="padding:14px 18px 6px">{}</div>"#, t);
     let none = |t: &str| h!(r#"<div class="muted" style="padding:0 18px 16px">{}</div>"#, t);
-    const LINE: &str = "padding:11px 18px;border-top:1px solid #1E242E";
+    const LINE: &str = "padding:11px 18px;border-top:1px solid var(--line)";
     let body = h!(
         r#"<div class="col g16"><div class="panel col" style="padding:16px 18px"><div class="row"><span class="b sp">Tokens used by the group</span><span class="mono tx2">{}{}</span></div>{}</div>
 <div class="panel">{}{}{}</div><div class="panel">{}{}{}</div><div class="panel">{}{}{}</div></div>"#,
         fmt(used),
         if budget > 0 { format!(" of {}", fmt(budget)) } else { " · no budget".into() },
-        when(budget > 0, || h!(r#"<div class="row">{}</div>"#, bar(pct, 6, if pct >= 90 { "#F87171" } else { "#6E7BFF" }))),
+        when(budget > 0, || h!(r#"<div class="row">{}</div>"#, bar(pct, 6, if pct >= 90 { "var(--bad)" } else { "var(--ink2)" }))),
         title("Teams"),
         when(teams.is_empty(), || none("No teams yet. Pick this group in a team's Settings or on All teams.")),
         each(&teams, |t| {
@@ -111,13 +111,13 @@ pub fn group(gid: i64) -> Res<Reply> {
         title("Needs you"),
         when(items.is_empty(), || h!(
             r#"<div class="row" style="padding:0 18px 16px">{}<span class="tx2">All clear: nothing in this group is waiting for you.</span></div>"#,
-            icon("check_circle", 20, "#3DD68C")
+            icon("check_circle", 20, "var(--ok)")
         )),
         each(&items, |t| h!(
             r#"<div class="row nw g12 link hov" style="{}" data-go="/task/{}">{}<div class="col g0 grow"><div class="sb trunc">#{} {}</div><div class="muted t12 trunc">{}</div></div></div>"#,
             LINE,
             t.id(),
-            tag(t.s("team"), "#1E242E", "#B8C0CC"),
+            tag(t.s("team"), "var(--hover)", "var(--ink2)"),
             t.id(),
             t.s("title"),
             head(first_line(t.s("reason")), 160)
@@ -128,7 +128,7 @@ pub fn group(gid: i64) -> Res<Reply> {
             r#"<div class="row nw g12 link hov" style="{}" data-go="/meeting/{}">{}<span class="trunc sp">{}</span><span class="muted t12">{}</span></div>"#,
             LINE,
             m.id(),
-            tag(m.s("kind"), "#1E242E", "#B8C0CC"),
+            tag(m.s("kind"), "var(--hover)", "var(--ink2)"),
             head(m.s("agenda"), 110),
             m.s("status")
         ))
@@ -140,7 +140,7 @@ pub fn group(gid: i64) -> Res<Reply> {
         "",
         3,
         h!(
-            r#"<div class="col g4">{}<h1 class="b t24">{}</h1><div class="muted">{} team(s). Its leads can meet here, and its token budget covers all its teams.</div></div>{}
+            r#"<div class="col g4">{}<h1>{}</h1><div class="muted">{} team(s). Its leads can meet here, and its token budget covers all its teams.</div></div>{}
 <div class="panel" data-form>{}</div>{}"#,
             eyebrow("Team group"),
             g.s("name"),

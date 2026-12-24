@@ -208,6 +208,7 @@
       else if (c.do === 'root') { const r = document.getElementById(c.id); if (r) await openIn(r, c.url); }
       else if (c.do === 'unpick') { sel.clear(); marks(); }
       else if (c.do === 'zoom') { document.documentElement.style.setProperty('--z', c.z); document.documentElement.style.zoom = c.z; }
+      else if (c.do === 'theme') document.documentElement.dataset.theme = c.theme;
       else if (c.do === 'set') {   // all: also in the windows behind this one
         for (const i of $$(`[name="${c.name}"]`, c.all ? document : f)) { if (/radio|checkbox/.test(i.type)) i.checked = c.value.split(',').includes(i.value); else i.value = c.value; i.dispatchEvent(new Event('change', { bubbles: true })); i.dispatchEvent(new Event('input', { bubbles: true })); }
       } else if (c.do === 'clear') {
@@ -226,7 +227,7 @@
     for (const e of all) {
       const on = sel.has(e.dataset.pick), b = $('[data-pickbox]', e);
       e.classList.toggle('picked', on);
-      if (b) { b.textContent = on ? 'check_box' : 'check_box_outline_blank'; b.style.color = on ? '#6E7BFF' : ''; b.setAttribute('aria-checked', on); }
+      if (b) { b.textContent = on ? 'check_box' : 'check_box_outline_blank'; b.style.color = on ? 'var(--ink)' : ''; b.setAttribute('aria-checked', on); }
     }
     for (const b of $$('[data-pickbar]')) {
       if (b.dataset.pickbar === 'auto') b.hidden = !sel.size;
@@ -279,6 +280,7 @@
   const JS = {
     menu: () => document.body.classList.toggle('side-open'),
     right: () => { const r = $('#right'); r.hidden = !r.hidden; document.body.classList.toggle('right-open', !r.hidden); if (!r.hidden) refresh(r); },
+    show: t => { const e = document.getElementById(t.dataset.to); e.hidden = !e.hidden; t.setAttribute('aria-expanded', !e.hidden); },
     close: t => t.closest('dialog').close(),
     unpick: () => { sel.clear(); marks(); },
     float: () => chatFloat(),
