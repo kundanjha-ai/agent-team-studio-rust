@@ -27,9 +27,21 @@ pub fn theme() -> &'static str {
     THEMES.iter().find(|t| t.0 == now).unwrap_or(&THEMES[0]).0
 }
 
+/// The page's colour (--bg in app.css) in the theme in use, for the window's title bar.
+#[cfg(any(all(windows, feature = "window"), test))]
+pub fn page_color() -> u32 {
+    match theme() {
+        "ocean" => 0xeff5f7,
+        "honey" => 0xfff0e5,
+        "canvas" => 0xf5f5f5,
+        _ => 0x0c0f1d,
+    }
+}
+
 pub fn set_theme(p: &[&str]) -> Res<Do> {
     let t = THEMES.iter().find(|t| p == [t.0]).ok_or(super::NONE)?.0;
     db::set_setting("theme", t);
+    crate::bar::paint();
     Ok(Do::new().theme(t))
 }
 

@@ -9,6 +9,7 @@ mod ai;
 mod alts;
 mod assistant;
 mod auto;
+mod bar;
 mod chats;
 mod clone;
 mod creator;
@@ -157,9 +158,16 @@ fn window(url: &str) -> Res<()> {
         .with_title("Agent Team Studio")
         .with_inner_size(LogicalSize::new(1440.0, 900.0))
         .with_min_inner_size(LogicalSize::new(900.0, 600.0))
+        .with_window_icon(bar::icon(32))
         .with_maximized(true) // a fixed size ran off 1080p screens with Windows scaling
         .build(&events)
         .map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    {
+        use tao::platform::windows::WindowExtWindows;
+        win.set_taskbar_icon(bar::icon(64));
+        bar::set_up(win.hwnd());
+    }
     let mut cx = wry::WebContext::new(Some(db::DATA_DIR.join("webview")));
     let own = url.to_string();
     let b = wry::WebViewBuilder::new_with_web_context(&mut cx)
@@ -192,6 +200,9 @@ fn window(url: &str) -> Res<()> {
     events.run(move |event, _, flow| {
         let _keep = (&view, &win);
         *flow = ControlFlow::Wait;
+        if let Event::WindowEvent { event: WindowEvent::ThemeChanged(_), .. } = event {
+            bar::paint(); // Windows went light or dark and coloured the bar itself
+        }
         if let Event::WindowEvent { event: WindowEvent::CloseRequested, .. } = event
             && may_close()
         {

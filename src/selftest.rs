@@ -942,6 +942,10 @@ fn screens(fw: i64, qa: i64) {
         assert!(!html.contains("/do/theme/"), "the choice belongs in Studio settings only");
         let html = String::from_utf8_lossy(&web::dispatch(false, "/settings", "", false, b"").body).into_owned();
         assert!(html.contains(&format!("aria-pressed=\"true\" data-post=\"/do/theme/{theme}\"")), "{theme} is not marked as chosen");
+        let css = include_str!("../assets/app.css")
+            .lines()
+            .find(|l| l.starts_with(&if theme == "aurora" { ":root { color-scheme".into() } else { format!(":root[data-theme={theme}]") }));
+        assert!(css.unwrap_or("").contains(&format!("--bg:#{:06x};", web::page_color())), "the title bar has another colour than {theme}");
     }
     // each long list has a search box, outside the parts that are redrawn, and something to search in
     for (path, least) in [("/create", crate::ready::TEAMS.len()), ("/settings", 7), ("/teams", 2), ("/schedules?tab=catalog", 8), ("/", 2)] {

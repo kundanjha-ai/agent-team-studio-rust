@@ -205,6 +205,8 @@ impl Do {
 }
 
 pub use common::open_path as open;
+#[cfg(any(all(windows, feature = "window"), test))]
+pub use side::page_color;
 pub const NONE: &str = "That page does not exist.";
 
 fn id(s: &str) -> i64 {

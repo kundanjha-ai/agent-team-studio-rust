@@ -143,7 +143,7 @@ On the team screen:
 - **Home:** what waits for you comes first, then **Working now** (every agent's current step, time and tokens), all work by stage, and your teams by group.
 - **Search:** type in the search box above a list to see only what has your words: ready-made teams (also by teammate, e.g. "tester"), Studio settings,
   your teams on Home and **All teams**, and schedules with the job catalog.
-- **Themes:** Aurora (dark), Ocean, Honey and Canvas, in **Studio settings**. The Studio remembers your choice. In every theme amber means it waits for you,
+- **Themes:** Aurora (dark), Ocean, Honey and Canvas, in **Studio settings**. The Studio remembers your choice. On Windows 11 the title bar has the theme's colour too. In every theme amber means it waits for you,
   green means done or running, and each team keeps its own colour.
 - **Live tokens:** the sidebar, the cards, the Tasks tab and the task page count up while agents work. The count is exact at the end
   of every Claude message and an estimate in between. Cached text that Claude reads again is not counted.
