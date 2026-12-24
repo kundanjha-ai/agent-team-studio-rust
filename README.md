@@ -10,6 +10,11 @@ on a board. One Rust program for **Windows and Linux**, with your own Claude Cod
 
 This is the Rust version of the Python Agent Team Studio: the same screens, features and rules.
 
+![Demo: describe the work, get a team, give it a task, approve a risky step, get the result](docs/demo.gif)
+
+*Recorded in the Python version, which has the same screens. The AI's answers and token numbers are sample data, and the recording is
+sped up. Real design and work take minutes and use more tokens.*
+
 ## What it does
 
 - **Creates teams:** answer a few questions, check the design, and it builds the agents.
