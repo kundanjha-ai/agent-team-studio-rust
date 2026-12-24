@@ -52,7 +52,8 @@ add `--no-default-features` to the cargo commands.
 4. Commit, then upload the branch to your fork: `git push -u origin fix/short-name`.
 5. Open a pull request to `main` that says what changed and why. For a visible change, add a screenshot.
 
-GitHub runs the checks on Windows and Linux for every pull request, also from forks. They need no secrets. For your first pull
+GitHub runs the checks on Windows and Linux for every pull request, also from forks. They need no secrets, and the check named
+**passed** must be green before a merge. For your first pull
 request, a maintainer may have to start them.
 
 ## Rules
