@@ -94,9 +94,10 @@ On the team screen:
   stay). A long build or flash prints nothing until it ends, so check the last step before restarting.
 - **A branch per request:** when the source code folder is a Git project, the team never edits your folder. Each request
   gets its own copy next to it (`<project>.studio\<id>`) on branch `studio/task-<id>`, made from your last commit, and
-  every agent run is saved there as a commit (build folders are left out). The request shows **Code changes**: the
+  every agent run is saved there as a commit (CMake/ESP-IDF build output is left out). The request shows **Code changes**: the
   commits, the changed files and the full diff, with **Merge into <branch>** (in your folder, needs it clean and on that
   branch; never pushes), **Push branch** (for a pull request on GitHub or AWS CodeCommit) and **Discard**. Each asks first.
+  Merge refuses while files in the copy are in no commit, because removing the copy would lose them.
   Push asks for the branch name on the server: type (feature, bugfix, hotfix) and a name made from the Jira issue
   if the task has one by then (`feature/APP-123-export-report`; a Jira Bug suggests bugfix), else from the title.
   The name must be new on the server and not main/master; after the first push it stays the same.
@@ -114,7 +115,8 @@ On the team screen:
   decisions on one task, it comes back to you.
 - **Studio assistant** (top right of Home): one chat for the whole app. Ask "how are my teams doing?" or tell it to create a
   team, add or rename teammates, give a task or project, start/pause a team, switch auto-approval, or answer a
-  waiting item. It can't delete anything or trust folders.
+  waiting item. It can't delete anything or trust folders. Before it creates a team, answers for you, allows a
+  permission or turns auto-approval on, it shows exactly what it will do and waits for **Do it**.
 - **Chat window:** drag the bar on its right edge to resize it. The float button turns it into a movable window
   (drag its top bar, resize from its corner); the open-in-new button opens it in its own browser window.
 - **Pipeline** (team tab): stage counts, what each teammate is doing now and next, a flow diagram of tasks
@@ -157,6 +159,11 @@ On the team screen:
 
 - **Safety:** agents ask you before risky actions. Nothing is sent, merged or deleted without your OK.
   You can always click **Cancel task**.
+- **Permissions:** you allow one exact command, file or website, for one task. Tools of connected apps can only be allowed
+  as a whole; the task says so, and auto-approval never allows those.
+- **Replies:** a reply closes a task only when it says nothing else ("done", "skip"). Anything longer goes to the agent.
+- **Cancelled tasks:** a task that waited for a cancelled one asks you whether to go on without it.
+- **Closing the Studio** stops all agents (it asks first when some are working). Their tasks start again the next time.
 - **Usage:** the app uses your Claude account's usage allowance. Approximate costs:
   - building a team: about 100–200K tokens
   - a chat question: about 5–20K tokens

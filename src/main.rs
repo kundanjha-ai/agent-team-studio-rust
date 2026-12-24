@@ -80,7 +80,15 @@ fn run() -> Res<()> {
     write(db::DATA_DIR.join("port"), port.to_string())?;
     std::thread::spawn(work::run_loop);
     let url = format!("http://127.0.0.1:{port}/");
-    let server = std::thread::spawn(move || tokio::runtime::Runtime::new().and_then(|rt| rt.block_on(web::serve(on))));
+    let server = std::thread::spawn(move || {
+        tokio::runtime::Runtime::new().and_then(|rt| {
+            rt.block_on(async {
+                #[cfg(unix)]
+                stop_on_signals()?;
+                web::serve(on).await
+            })
+        })
+    });
     say(&format!("Agent Team Studio is at {url}"));
     if !browser {
         match window(&url) {
@@ -92,6 +100,43 @@ fn run() -> Res<()> {
         web::open(&url);
     }
     server.join().map_err(|_| "The server stopped.".to_string())?.map_err(|e| e.to_string())
+}
+
+/// Agents run in process groups of their own, so Ctrl+C and closing the terminal no longer reach them by themselves.
+#[cfg(unix)]
+fn stop_on_signals() -> std::io::Result<()> {
+    use std::io::IsTerminal;
+    use tokio::signal::unix::{SignalKind, signal};
+    let mut kinds = vec![SignalKind::interrupt(), SignalKind::terminate()];
+    if std::io::stdout().is_terminal() {
+        kinds.push(SignalKind::hangup()); // not under nohup: that is meant to go on
+    }
+    for k in kinds {
+        let mut s = signal(k)?;
+        tokio::spawn(async move {
+            s.recv().await;
+            work::shut_down();
+            std::process::exit(0);
+        });
+    }
+    Ok(())
+}
+
+/// Closing while agents work: asks first. True = close.
+#[cfg(feature = "window")]
+fn may_close() -> bool {
+    let n = engine::live_all().len();
+    // only a clear No keeps it open: without a dialog program (Linux) the window must still close
+    n == 0
+        || rfd::MessageDialog::new()
+            .set_title("Close Agent Team Studio?")
+            .set_description(format!(
+                "{n} AI run(s) are still working. Closing stops them now. Their tasks start again when you open the Studio and the team is running."
+            ))
+            .set_level(rfd::MessageLevel::Warning)
+            .set_buttons(rfd::MessageButtons::YesNo)
+            .show()
+            != rfd::MessageDialogResult::No
 }
 
 #[cfg(not(feature = "window"))]
@@ -145,7 +190,10 @@ fn window(url: &str) -> Res<()> {
     events.run(move |event, _, flow| {
         let _keep = (&view, &win);
         *flow = ControlFlow::Wait;
-        if let Event::WindowEvent { event: WindowEvent::CloseRequested, .. } = event {
+        if let Event::WindowEvent { event: WindowEvent::CloseRequested, .. } = event
+            && may_close()
+        {
+            work::shut_down();
             *flow = ControlFlow::Exit;
         }
     })

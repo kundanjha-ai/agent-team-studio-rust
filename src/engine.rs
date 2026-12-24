@@ -6,10 +6,65 @@ use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Arc, LazyLock, Mutex, mpsc};
 use std::time::Duration;
 
-type Proc = Arc<Mutex<Child>>;
+/// A started program with everything it starts itself (shells, builds, the real program behind codex.cmd): a job object on
+/// Windows, a process group on Linux. Killing only the program itself would leave those running.
+struct Tree {
+    child: Mutex<Child>,
+    #[cfg(windows)]
+    job: isize, // 0: Windows gave none
+}
+
+impl Tree {
+    fn start(c: &mut Command) -> std::io::Result<Self> {
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(c, 0);
+        let child = c.spawn()?;
+        #[cfg(windows)]
+        // SAFETY: plain calls without pointers of ours; the job handle is checked, and closed once, in drop()
+        let job = unsafe {
+            use windows_sys::Win32::System::JobObjects::{AssignProcessToJobObject, CreateJobObjectW};
+            let j = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+            if !j.is_null() {
+                AssignProcessToJobObject(j, std::os::windows::io::AsRawHandle::as_raw_handle(&child));
+            }
+            j as isize
+        };
+        Ok(Self {
+            child: Mutex::new(child),
+            #[cfg(windows)]
+            job,
+        })
+    }
+
+    fn kill(&self) -> bool {
+        #[cfg(windows)]
+        if self.job != 0 {
+            // SAFETY: the handle stays open as long as self
+            unsafe { windows_sys::Win32::System::JobObjects::TerminateJobObject(self.job as _, 1) };
+        }
+        #[cfg(unix)]
+        let _ = cmd("kill").args(["-KILL", "--", &format!("-{}", lock(&self.child).id())]).output();
+        lock(&self.child).kill().is_ok()
+    }
+}
+
+#[cfg(windows)]
+impl Drop for Tree {
+    fn drop(&mut self) {
+        if self.job != 0 {
+            // SAFETY: opened in start(), closed only here
+            unsafe { windows_sys::Win32::Foundation::CloseHandle(self.job as _) };
+        }
+    }
+}
+
+type Proc = Arc<Tree>;
+/// The app is closing: nothing new starts.
+pub static CLOSING: AtomicBool = AtomicBool::new(false);
 #[derive(Clone, Debug, Default)]
 pub struct Info {
     pub since: f64,
@@ -75,18 +130,37 @@ pub fn busy(key: &str) -> bool {
 
 pub fn stop(key: &str) -> bool {
     let p = lock(&PROCS).get(key).cloned();
-    p.is_some_and(|p| lock(&p).kill().is_ok())
+    p.is_some_and(|p| p.kill())
 }
 
-/// Turns a permission denial into an --allowedTools rule. Bash gets the exact command, not all of Bash. File writes
-/// become Edit(<path in the project>): Claude Code's Edit rules cover Write too.
+/// Stops every run (the app closes).
+pub fn stop_all() {
+    let all: Vec<Proc> = lock(&PROCS).values().cloned().collect();
+    all.iter().for_each(|p| {
+        p.kill();
+    });
+}
+
+/// True for a rule without a command, path or website in it: it allows every use of that tool. A web search only reads.
+pub fn whole_tool(rule: &str) -> bool {
+    !rule.contains('(') && !rule.starts_with("trust:") && rule != "WebSearch"
+}
+
+/// Turns a permission denial into an --allowedTools rule. Commands get the exact command, not all of Bash or PowerShell; a
+/// web page gets its website. File writes become Edit(<path in the project>): Claude Code's Edit rules cover Write too.
+/// Other tools (connected apps) have no narrower rule: see whole_tool.
 pub fn allow_rule(denial: &Value, cwd: &str) -> String {
     let name = denial["tool_name"].as_str().unwrap_or("?");
     let inp = &denial["tool_input"];
-    if name == "Bash"
+    if ["Bash", "PowerShell"].contains(&name)
         && let Some(c) = inp["command"].as_str().filter(|c| !c.is_empty())
     {
-        return format!("Bash({c})");
+        return format!("{name}({c})");
+    }
+    if name == "WebFetch"
+        && let Some(site) = inp["url"].as_str().and_then(|u| cap(r"^https?://([\w.-]+)(?::\d+)?(?:[/?#]|$)", u, 1))
+    {
+        return format!("WebFetch(domain:{site})");
     }
     if ["Edit", "Write", "MultiEdit", "NotebookEdit"].contains(&name)
         && let Some(f) = inp["file_path"].as_str().or(inp["notebook_path"].as_str())
@@ -183,10 +257,22 @@ const UNTRUSTED: &str = "Claude Code doesn't trust this team folder yet, so it w
 /// Starts a program, feeds it the prompt, hands over its output line by line, and waits. Stops it at the time limit.
 /// Returns (exit code, error output), or why it could not start.
 fn drive(mut c: Command, key: &str, prompt: String, mut line: impl FnMut(&str)) -> Res<(i32, String)> {
-    let mut child = c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
-    let (stdin, stdout, stderr) = (child.stdin.take(), child.stdout.take(), child.stderr.take());
-    let proc: Proc = Arc::new(Mutex::new(child));
+    let closing = || {
+        while CLOSING.load(SeqCst) {
+            std::thread::sleep(Duration::from_secs(1)); // the app ends now: don't start, and don't report a failure either
+        }
+    };
+    closing();
+    let proc: Proc = Arc::new(Tree::start(c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())).map_err(|e| e.to_string())?);
+    let (stdin, stdout, stderr) = {
+        let mut c = lock(&proc.child);
+        (c.stdin.take(), c.stdout.take(), c.stderr.take())
+    };
     lock(&PROCS).insert(key.into(), proc.clone());
+    if CLOSING.load(SeqCst) {
+        proc.kill(); // it closed while this one started
+        closing();
+    }
     std::thread::spawn(move || {
         if let Some(mut s) = stdin {
             let _ = s.write_all(prompt.as_bytes()); // if the program already quit, its own message says why
@@ -203,7 +289,7 @@ fn drive(mut c: Command, key: &str, prompt: String, mut line: impl FnMut(&str)) 
     let (p2, limit) = (proc.clone(), Duration::from_secs(60 * db::pref_n("run_minutes").max(1) as u64));
     std::thread::spawn(move || {
         if wait.recv_timeout(limit) == Err(mpsc::RecvTimeoutError::Timeout) {
-            let _ = lock(&p2).kill();
+            p2.kill();
         }
     });
     let mut r = BufReader::new(stdout.expect("piped"));
@@ -214,7 +300,7 @@ fn drive(mut c: Command, key: &str, prompt: String, mut line: impl FnMut(&str)) 
     }
     let code = loop {
         // the lock is let go between looks, so Stop still works
-        match lock(&proc).try_wait() {
+        match lock(&proc.child).try_wait() {
             Ok(Some(s)) => break s.code().unwrap_or(-1),
             Err(_) => break -1,
             _ => {}
@@ -572,7 +658,26 @@ mod tests {
         assert_eq!(allow_rule(&json!({"tool_name":"Bash","tool_input":{"command":"idf.py build"}}), &cwd), "Bash(idf.py build)");
         assert_eq!(allow_rule(&json!({"tool_name":"Write","tool_input":{"file_path":"src/a.c"}}), &cwd), "Edit(src/a.c)");
         assert!(allow_rule(&json!({"tool_name":"Edit","tool_input":{"file_path":"../../b.c"}}), &cwd).starts_with("Edit(//"));
-        assert_eq!(allow_rule(&json!({"tool_name":"WebFetch"}), &cwd), "WebFetch");
+        assert_eq!(allow_rule(&json!({"tool_name":"PowerShell","tool_input":{"command":"Get-Date"}}), &cwd), "PowerShell(Get-Date)");
+        let web = |u: &str| allow_rule(&json!({"tool_name":"WebFetch","tool_input":{"url":u}}), &cwd);
+        assert_eq!((web("https://a.dev:8/x").as_str(), web("https://a.dev@evil.com/x").as_str()), ("WebFetch(domain:a.dev)", "WebFetch"));
+        assert!(whole_tool("WebFetch") && whole_tool("mcp__jira__edit") && !whole_tool("Bash(ls)") && !whole_tool("WebSearch") && !whole_tool("trust:C:/x"));
+    }
+
+    /// The program itself waits for one it started, like codex.cmd does: Stop must end both, at once.
+    #[test]
+    fn stop_ends_everything_it_started() {
+        let mut c = if cfg!(windows) { cmd("cmd") } else { cmd("sh") };
+        c.args(if cfg!(windows) { ["/c", "ping -n 30 127.0.0.1 & echo end"] } else { ["-c", "sleep 30; echo end"] });
+        let t = std::time::Instant::now();
+        let run = std::thread::spawn(move || drive(c, "t-tree", String::new(), |_| {}));
+        while !lock(&PROCS).contains_key("t-tree") {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        std::thread::sleep(Duration::from_secs(1));
+        assert!(stop("t-tree"));
+        // the output pipe closes only when the last program that holds it has ended
+        assert!(run.join().unwrap().is_ok() && t.elapsed() < Duration::from_secs(15), "{:?}", t.elapsed());
     }
 
     #[test]

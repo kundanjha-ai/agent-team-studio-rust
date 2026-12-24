@@ -5,7 +5,7 @@ use crate::{ai, alts, auto, chats, clone, images, lessons, schedules, team as T,
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, atomic::Ordering::SeqCst};
 
 pub(crate) static RUNNING: LazyLock<Mutex<HashSet<i64>>> = LazyLock::new(Default::default);
 /// Tasks whose agent was stopped by restart() or pause(): their old run ends without saving a result.
@@ -557,7 +557,41 @@ impl Drop for Ends {
     }
 }
 
+pub const GONE_ASK: &str = "It waited for a cancelled task: ";
+
+/// A task that waits for a cancelled one would wait forever, so it asks you.
+pub fn ask_about_cancelled() {
+    for t in q(
+        "SELECT t.id, MIN(x.id) dep, x.title FROM tasks t JOIN teams m ON m.id=t.team_id JOIN deps d ON d.task_id=t.id JOIN tasks x ON \
+         x.id=d.depends_on WHERE t.status='todo' AND x.status='cancelled' AND (m.running=1 OR t.go='1') AND t.merged='' AND t.reason NOT IN \
+         (?,?,?) GROUP BY t.id",
+        [PLAN_WAIT, PAUSED, PAUSED_PLAN],
+    ) {
+        let reason = format!("{GONE_ASK}#{} {}. Go on without it?", t.i("dep"), head(t.s("title"), 120));
+        set_task(t.id(), &[("status", "needs_you"), ("reason", &reason)]);
+    }
+}
+
+fn forget_cancelled(id: i64) {
+    db::ex("DELETE FROM deps WHERE task_id=? AND depends_on IN (SELECT id FROM tasks WHERE status='cancelled')", [id]);
+}
+
+/// Your OK to start a task without the cancelled ones it waited for.
+pub fn go_without(id: i64) -> Res<()> {
+    if !get_task(id).s("reason").starts_with(GONE_ASK) {
+        return Err("This task no longer asks for that.".into());
+    }
+    forget_cancelled(id);
+    set_task(id, &[("status", "todo"), ("reason", "")]);
+    db::log("You let it start without the cancelled task.", id);
+    Ok(())
+}
+
 pub fn tick() {
+    if engine::CLOSING.load(SeqCst) {
+        return;
+    }
+    ask_about_cancelled();
     for t in q("SELECT t.id FROM tasks t JOIN teams m ON m.id=t.team_id WHERE t.status='todo' AND t.reason=? AND (m.running=1 OR t.go='1')", [PLAN_WAIT]) {
         plan_now(t.id(), "", 0); // the team was started: plan what was added while it was paused
     }
@@ -795,7 +829,16 @@ pub(crate) fn run_task(id: i64) {
         db::log("Some commands were refused, but the agent finished without them: no permission needed.", id);
     } else if !r.denials.is_empty() {
         let rules: Vec<String> = r.denials.iter().map(|d| engine::allow_rule(d, team.s("path"))).collect::<BTreeSet<_>>().into_iter().collect();
-        let reason = format!("Asked for permission: {}", rules.join(", "));
+        // a rule for a whole tool doesn't say what the agent wanted, so the question does
+        let wanted: Vec<String> = r
+            .denials
+            .iter()
+            .filter(|d| engine::whole_tool(&engine::allow_rule(d, team.s("path"))))
+            .map(|d| format!("{} {}", d["tool_name"].as_str().unwrap_or("?"), head(&d["tool_input"].to_string(), 300)))
+            .take(3)
+            .collect();
+        let wanted = if wanted.is_empty() { String::new() } else { format!(". It wanted: {}", wanted.join(" · ")) };
+        let reason = format!("Asked for permission: {}{wanted}", rules.join(", "));
         set_task(id, &[("status", "needs_you"), ("output", &text), ("pending_allow", &json!(rules).to_string()), ("reason", &reason)]);
         return;
     }
@@ -913,11 +956,28 @@ fn verdict(r: &engine::Out) -> Verdict {
     if ai::is_limit(&r.error) {
         return Verdict::Limit(r.error.clone(), r.account);
     }
-    match re(r"(?s)VERDICT:\s*(APPROVE|CHANGES)\s*[-:]?\s*(.*)").captures(&r.text) {
-        Some(c) if &c[1] == "APPROVE" => Verdict::Approve,
-        Some(c) => Verdict::Changes(c[2].trim().to_string()),
-        None => Verdict::Unclear,
+    // the last one, at the start of its line: a reviewer may repeat the instruction or name a verdict in a sentence
+    let Some(c) = re(r"(?m)^[^\w\n]*VERDICT:[^\w\n]*(APPROVE|CHANGES)\b(.*)$").captures_iter(&r.text).last() else { return Verdict::Unclear };
+    if c[2].contains("VERDICT:") {
+        return Verdict::Unclear; // the instruction itself, not an answer
     }
+    if &c[1] == "APPROVE" {
+        return Verdict::Approve;
+    }
+    let rest = &r.text[c.get(2).expect("matched").start()..];
+    Verdict::Changes(rest.trim_start_matches([' ', '*', '-', '–', '—', ':']).trim().to_string())
+}
+
+#[test]
+fn verdicts() {
+    let v = |s: &str| match verdict(&engine::Out { text: s.into(), ..Default::default() }) {
+        Verdict::Approve => "ok".to_string(),
+        Verdict::Changes(n) => n,
+        _ => "?".into(),
+    };
+    assert_eq!(v("End with VERDICT: APPROVE or VERDICT: CHANGES.\nIt fails.\nVERDICT: CHANGES - fix it\nand test"), "fix it\nand test");
+    assert_eq!(v("VERDICT: CHANGES - x\nLater I would say VERDICT: APPROVE"), "x\nLater I would say VERDICT: APPROVE");
+    assert_eq!((v("Fine.\n**VERDICT: APPROVE**").as_str(), v("VERDICT: APPROVE or VERDICT: CHANGES").as_str(), v("looks good").as_str()), ("ok", "?", "?"));
 }
 
 fn review(id: i64) {
@@ -1167,7 +1227,10 @@ pub fn approve(id: i64) -> Res<()> {
     Ok(())
 }
 
-const CLOSE: &str = r"(?i)^\s*(done|skip|close|closed|finished|completed?|mark (it |this )?(as )?done|no,? done|ok(ay)?,? done)\b";
+/// Only a reply that says nothing else closes a task: "Skip the tests and finish the rest" is an instruction.
+const CLOSE: &str = r"(?i)^\s*(done|skip( it)?|close( it)?|closed|finished|completed?|mark (it |this )?(as )?done|no,? done|ok(ay)?,? done)\W*$";
+const YES: &str = r"(?i)^\s*(y|yes|yep|ok|okay|sure|approved?|add( it| them)?|yes,? (please|add( it| them)?))\W*$";
+const NO: &str = r"(?i)^\s*(n|no|nope|decline|don'?t( add( it| them)?)?|no,? (thanks|thank you))\W*$";
 const FACTY: &str = r"(?i)\b(board|device|hardware|com\s?\d+|port|usb|cable|connected|wired|gpio\s?\d*|led|chip|esp32\S*|bench)\b";
 
 /// Your answer (or the lead's, by = "lead") to a waiting task.
@@ -1183,7 +1246,7 @@ pub fn reply(id: i64, text: &str, owner: &str, by: &str) -> Res<()> {
     let closes = re(CLOSE).is_match(text);
     if you {
         // "done, board is not connected" -> tell the whole team once; ports and cables are asked fresh at each test
-        let rest = re(CLOSE).replace(text, "").into_owned();
+        let rest = re(r"(?i)^\s*((no|ok|okay),?\s+)?done\b").replace(text, "").into_owned();
         let fact = rest.trim_matches([' ', ',', '.', ';', ':', '-', '(', ')']);
         let live = re(r"(?i)connect|plug|\bcom\s?\d|\bport\b|cable").is_match(fact);
         if fact.chars().count() > 8 && re(FACTY).is_match(fact) && !live && !fact.to_lowercase().starts_with("closed by") {
@@ -1198,8 +1261,11 @@ pub fn reply(id: i64, text: &str, owner: &str, by: &str) -> Res<()> {
     }
     if t.s("kind") == "hire" {
         // a typed answer to "add a teammate?"
-        let a = text.trim().to_lowercase();
-        return hire(id, ["y", "ok", "approve", "add", "sure"].iter().any(|p| a.starts_with(p)));
+        let yes = re(YES).is_match(text);
+        if you && !yes && !re(NO).is_match(text) {
+            return Err("Press Add or Decline, or answer just yes or no.".into());
+        }
+        return hire(id, yes);
     }
     let owner = if owner.is_empty() { t.s("owner") } else { owner };
     if owner == "you" {
@@ -1216,6 +1282,7 @@ pub fn reply(id: i64, text: &str, owner: &str, by: &str) -> Res<()> {
         return Ok(());
     }
     let notes = format!("{}\n[{by}] {text}", t.s("review_notes"));
+    forget_cancelled(id); // answered: it no longer waits for them
     set_task(id, &[("status", "todo"), ("reason", ""), ("owner", owner), ("review_notes", &notes)]);
     db::log(&format!("{who} replied: {text}"), id);
     Ok(())
@@ -1519,13 +1586,33 @@ fn gone(id: i64) -> bool {
     lock(&RESTARTED).remove(&id) || db::task(id).is_none_or(|t| t.s("status") == "cancelled")
 }
 
+/// Puts a working task back in To do and stops its agent; the stopped run's result is dropped.
+fn start_over(t: &Row) {
+    let planning = engine::busy(&format!("plan-{}-{}", t.i("team_id"), t.id()));
+    lock(&RESTARTED).insert(t.id());
+    set_task(t.id(), &[("status", "todo"), ("reason", if planning { PLAN_WAIT } else { "" })]);
+    stop_runs(t);
+}
+
+/// The app closes: every working task goes back to To do, for the next start.
+pub fn requeue() {
+    for t in q("SELECT * FROM tasks WHERE status IN ('running','review')", []) {
+        start_over(&t);
+        db::log("The Studio was closed while this ran: it starts again next time.", t.id());
+    }
+}
+
+/// Call right before the program ends: no agent keeps working without the Studio.
+pub fn shut_down() {
+    engine::CLOSING.store(true, SeqCst);
+    let _ = guarded(requeue);
+    engine::stop_all(); // also chats, meetings, tests and other runs without a task
+}
+
 /// Stops a task's agent and starts it again from the beginning (commits already on its branch stay).
 pub fn restart(id: i64) -> Res<String> {
     let t = db::task(id).filter(|t| ["running", "review"].contains(&t.s("status"))).ok_or("This task is not working any more.")?;
-    let planning = engine::busy(&format!("plan-{}-{id}", t.i("team_id")));
-    lock(&RESTARTED).insert(id);
-    set_task(id, &[("status", "todo"), ("reason", if planning { PLAN_WAIT } else { "" })]);
-    stop_runs(&t);
+    start_over(&t);
     db::log("You restarted it because it looked stuck.", id);
     Ok(if get_team(t.i("team_id")).on("running") { "Restarted." } else { "Restarted. It starts again when the team is running." }.into())
 }

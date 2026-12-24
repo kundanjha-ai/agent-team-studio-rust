@@ -168,7 +168,7 @@ pub fn start(folder: &str, mode: &str, size: &str, text: &str) -> Res<i64> {
     let folder = resolve_folder(folder);
     std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
     let f = folder.to_string_lossy();
-    let id = db::ex("INSERT INTO creations(folder,mode,created) VALUES(?,?,?)", (&f, mode, now()));
+    let id = db::ex("INSERT INTO creations(folder,mode,created,status,since) VALUES(?1,?2,?3,'thinking',?3)", (&f, mode, now()));
     let how = if mode == "guided" {
         "We are in the discovery phase, in a chat inside an app. Ask me your questions a few at a time, in plain language, and wait for my \
          answers."

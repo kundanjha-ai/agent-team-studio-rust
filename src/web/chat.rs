@@ -200,7 +200,7 @@ fn talk() -> Html {
     let rows = helper::messages(200);
     let busy = selfupdate::busy();
     h!(
-        r#"<div class="col g16 p12">{}{}{}</div>"#,
+        r#"<div class="col g16 p12">{}{}{}{}</div>"#,
         when(rows.is_empty(), || h!(
             r#"<div class="muted t13 p8">Try: “How are my teams doing?”, “Add a second developer to My_Team”, “Call fw-developer Asha”, “Create an HR team for recruitment”, “Start My_Team”.</div>"#
         )),
@@ -213,6 +213,12 @@ fn talk() -> Html {
                 theirs(m, badge_icon(if own { "smart_toy" } else { "bolt" }, 26, "#2B2F5C", "#A9B1FF"), if own { "Assistant" } else { "Done by the app" }, &at)
             }
         }),
+        each(helper::asks(), |a| h!(
+            r#"<div class="panel col p16" style="border-color:#F28C1E;background:#2a1c10"><div class="t14 pre any">{}</div><div class="row">{}{}</div></div>"#,
+            a.text,
+            btn("Do it", "check").cls("orange").post(format!("/do/assistant/yes/{}", a.id)),
+            btn("No", "close").cls("outline grey").post(format!("/do/assistant/no/{}", a.id))
+        )),
         if helper::typing() || busy.is_some() {
             dots(&format!("Assistant is {}…", busy.unwrap_or("thinking")))
         } else {
@@ -235,7 +241,7 @@ pub fn assistant() -> Res<Reply> {
         h!(
             r#"<div class="col g12 fill w100" style="max-width:900px;margin:0 auto;padding:20px 24px 16px"><div class="row nw g12 no-shrink">{}<div class="col g0"><h1 class="b t20">Studio assistant</h1><div class="muted t13">Ask about your teams, or tell it what to do: create a team, add or rename teammates, give work, start or pause a team, switch auto-approval.</div></div></div>
 <div class="panel chat fill scroll" data-bottom>{}</div><div class="col no-shrink" data-form><div class="shots"></div><div class="row nw low">{}{}{}</div></div>
-<div class="row no-shrink nw"><span class="muted t11 grow">Each message uses the assistant once (about 5–15K tokens). It can't delete anything or trust folders. To change the Studio itself, ask e.g. “add a button that…”.</span>{}</div></div>"#,
+<div class="row no-shrink nw"><span class="muted t11 grow">Each message uses the assistant once (about 5–15K tokens). It can't delete anything or trust folders, and asks you before it approves, answers or creates a team. To change the Studio itself, ask e.g. “add a button that…”.</span>{}</div></div>"#,
             badge_icon("smart_toy", 40, "#2B2F5C", "#A9B1FF"),
             live("talk", talk()),
             area("text", "", "").a("rows", "1").a("aria-label", "Message").ph("Ask or tell the assistant…").a("data-enter", "").cls("grow").a("autofocus", ""),
@@ -256,6 +262,10 @@ pub fn assistant_act(p: &[&str], r: &Form) -> Res<Do> {
                 helper::post(&text);
             }
             Ok(d.clear(&["text"]))
+        }
+        [yes @ ("yes" | "no"), id] => {
+            helper::decide(id, *yes == "yes")?;
+            Ok(d)
         }
         ["apply"] => {
             selfupdate::run_bg(selfupdate::apply);

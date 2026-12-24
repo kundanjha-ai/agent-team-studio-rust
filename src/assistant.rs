@@ -1,13 +1,28 @@
 //! Studio Assistant: one chat for the whole app. Ask about your teams, or tell it to create a team, add or rename
 //! teammates, give work, start/pause teams, switch auto-approval or answer waiting items. It replies with text plus
-//! actions; the app carries out the actions (it can't delete anything or change Claude Code trust).
+//! actions; the app carries out the actions (it can't delete anything or change Claude Code trust). It reads text written
+//! by agents, which could try to steer it, so what gives rights or answers for you waits for your click: see needs_ok.
 use crate::db::{self, NewTask, Row, q};
 use crate::engine::{self, Run};
 use crate::{chats, creator, images, selfupdate, team as T, team_tests, util::*, work};
 use serde_json::Value;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 
 static TYPING: AtomicUsize = AtomicUsize::new(0);
+
+/// An action that waits for your OK. `text` is made from the Studio's own data, never from what the AI says about it.
+#[derive(Clone)]
+pub struct Ask {
+    pub id: String,
+    pub text: String,
+    action: Value,
+}
+static ASKS: Mutex<Vec<Ask>> = Mutex::new(vec![]); // ponytail: in memory, a restart forgets them; ask the assistant again
+
+pub fn asks() -> Vec<Ask> {
+    lock(&ASKS).clone()
+}
 
 pub fn typing() -> bool {
     TYPING.load(SeqCst) > 0
@@ -72,6 +87,7 @@ const ACTIONS: &str = r#"Actions you can ask the app to do (only when the user a
 {"do": "answer", "task": 12, "text": "the user's answer"}
 {"do": "approve_permissions", "task": 12}
 {"do": "update_studio", "request": "the change to the Studio app itself, in the user's words plus details"}
+(create_team, answer, approve_permissions and turning auto_approval on wait until the user presses Do it: say so.)
 (update_studio = the user wants a new feature or a UI/behaviour change in this Studio app. The app then plans the
 code change and the user approves it with Apply; you don't write code yourself.)"#;
 
@@ -109,10 +125,71 @@ fn respond() {
     let none = if r.error.is_empty() { "Done.".into() } else { format!("(no answer: {})", head(&r.error, 300)) };
     say("Assistant", if reply.is_empty() { &none } else { &reply });
     let got = r.text.contains("```").then(|| work::parse_json(&r.text)).flatten().unwrap_or(Value::Null);
-    let done: Vec<String> = got["actions"].as_array().into_iter().flatten().take(10).map(run_action).collect();
+    let done: Vec<String> = got["actions"].as_array().into_iter().flatten().take(10).map(offer).collect();
     if !done.is_empty() {
         say("app", &db::bullets(&done));
     }
+}
+
+/// What you are asked before this action, or None when it needs no OK.
+fn needs_ok(a: &Value) -> Res<Option<String>> {
+    let s = |k: &str| work::text(&a[k]).trim().to_string();
+    let what = s("do");
+    Ok(Some(match what.as_str() {
+        "create_team" => format!("Design a new team called {}? This uses tokens.\n{}", s("name"), s("description")),
+        "auto_approval" if a["on"] == true => {
+            format!("Turn on auto-approval for {}? Its lead then approves permissions and answers questions in your place.", s("team"))
+        }
+        "answer" | "approve_permissions" => {
+            let id = s("task").trim_start_matches('#').parse().map_err(|_| "that is not a task number")?;
+            let t = db::task(id).ok_or_else(|| format!("no task #{id}"))?;
+            let at = format!("task #{id} ({}, {})", t.s("title"), db::get_team(t.i("team_id")).s("name"));
+            if what == "answer" {
+                format!("Send this answer to {at}?\nIt asks: {}\nAnswer: {}", t.s("reason"), s("text"))
+            } else {
+                let rules = t.list("pending_allow");
+                if t.s("status") != "needs_you" || rules.is_empty() || rules.iter().any(|r| r.starts_with("trust:")) {
+                    return Ok(None); // nothing it can allow: act() says why
+                }
+                let rule = |r: &String| if engine::whole_tool(r) { format!("{r} (every use of it)") } else { r.clone() };
+                format!("Allow this for {at}, for this task only?\n{}", db::bullets(&rules.iter().map(rule).collect::<Vec<_>>()))
+            }
+        }
+        _ => return Ok(None),
+    }))
+}
+
+/// Does the action, or keeps it for your OK.
+pub fn offer(a: &Value) -> String {
+    match guarded(|| needs_ok(a)).and_then(|r| r) {
+        Err(e) => format!("Couldn't do {}: {e}", work::text(&a["do"])),
+        Ok(None) => run_action(a),
+        Ok(Some(text)) => {
+            let mut v = lock(&ASKS);
+            if !v.iter().any(|x| x.text == text) {
+                v.push(Ask { id: short_id(), text, action: a.clone() });
+            }
+            "Waits for your OK below.".into()
+        }
+    }
+}
+
+/// Your click on an action that waits. What you saw must still be what happens.
+pub fn decide(id: &str, yes: bool) -> Res<()> {
+    let x = {
+        let mut v = lock(&ASKS);
+        let i = v.iter().position(|x| x.id == id).ok_or("This is no longer waiting.")?;
+        v.remove(i)
+    };
+    if !yes {
+        say("app", "Not done: you said no.");
+        return Ok(());
+    }
+    if needs_ok(&x.action)?.as_ref() != Some(&x.text) {
+        return Err("This changed in the meantime, so nothing was done. Ask the assistant again.".into());
+    }
+    say("app", &run_action(&x.action));
+    Ok(())
 }
 
 /// Carry out one action; returns a line for the chat. Errors are reported, not raised.

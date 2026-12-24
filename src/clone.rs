@@ -420,7 +420,24 @@ pub fn latest(folder: &str) -> Res<String> {
 
 // ---------- each request works on its own branch, in its own copy of the folder ----------
 static WT: Mutex<()> = Mutex::new(());
-const NOT_BUILD: &str = ":(glob,exclude)**/build/**"; // ponytail: ESP-IDF/CMake output never goes in a commit; .gitignore covers the rest
+
+/// New files Git doesn't ignore, without CMake/ESP-IDF output: (files, output folders). A `build` folder counts as output
+/// only when CMake made it; one with your own sources in it is work like any other.
+fn new_files(wt: &str) -> Res<(Vec<String>, Vec<String>)> {
+    let all = see(wt, &["ls-files", "--others", "--exclude-standard", "-z"]).ok_or("Could not read the changes in the copy.")?;
+    let all: Vec<String> = all.split('\0').filter(|f| !f.is_empty()).map(str::to_string).collect();
+    let made = |f: &String| f.strip_suffix("CMakeCache.txt").filter(|d| *d == "build/" || d.ends_with("/build/")).map(str::to_string);
+    let out: Vec<String> = all.iter().filter_map(made).collect();
+    Ok((all.into_iter().filter(|f| !out.iter().any(|o| f.starts_with(o.as_str()))).collect(), out))
+}
+
+/// Files in the copy that are in no commit: removing the copy would lose them.
+fn unsaved(wt: &str) -> Res<Vec<String>> {
+    let changed = see(wt, &["-c", "core.quotepath=off", "diff", "--name-only", "HEAD"]).ok_or("Could not read the changes in the copy.")?;
+    let mut v: Vec<String> = changed.lines().map(str::to_string).collect();
+    v.extend(new_files(wt)?.0);
+    Ok(v)
+}
 
 /// The request a task belongs to: follow its parent (and teammate questions) up to the top.
 pub fn root(t: &Row) -> Row {
@@ -495,7 +512,10 @@ pub fn save(t: &Row, message: &str) -> Option<String> {
     if wt.is_empty() || !Path::new(wt).is_dir() || say(wt, &["status", "--porcelain"]).is_empty() {
         return None;
     }
-    git(&["-C", wt, "add", "-A", "--", ".", NOT_BUILD]);
+    let skip: Vec<String> = new_files(wt).ok()?.1.iter().map(|d| format!(":(exclude,literal){}", d.trim_end_matches('/'))).collect();
+    let skip: Vec<&str> = skip.iter().map(String::as_str).collect();
+    git(&[&["-C", wt, "add", "-A", "--", "."][..], &skip].concat());
+    git(&["-C", wt, "add", "-u"]); // files already in Git count wherever they are
     let n = say(wt, &["diff", "--cached", "--name-only"]).lines().count();
     if n == 0 {
         return None;
@@ -559,7 +579,7 @@ pub fn changes(rid: i64) -> Option<Changes> {
         busy: working(rid),
         stat: diff(&["--stat"]),
         diff: head(&diff(&[]), 300_000).into(),
-        dirty: say(wt, &["status", "--porcelain"]).lines().count(),
+        dirty: unsaved(wt).map_or(0, |f| f.len()),
         behind: if base.is_empty() { 0 } else { say(wt, &["rev-list", "--count", &format!("{br}..{base}")]).parse().unwrap_or(0) },
         url: origin(wt),
         pushed_as: r.s("pushed_as").into(),
@@ -622,6 +642,17 @@ pub fn merge(rid: i64) -> Res<String> {
     }
     if s.changed > 0 {
         return Err(format!("{} changed file(s) in your folder are not committed. Commit them first.", s.changed));
+    }
+    let left = unsaved(r.s("worktree"))?;
+    if !left.is_empty() {
+        let more = if left.len() > 5 { ", …" } else { "" };
+        return Err(format!(
+            "Nothing was merged: {} file(s) in the copy are not committed and would be lost ({}{more}). Commit them in {} (the task's log says why \
+             the Studio couldn't), then merge again.",
+            left.len(),
+            left[..left.len().min(5)].join(", "),
+            r.s("worktree")
+        ));
     }
     let msg = format!("Merge {br}: {}", head(r.s("title"), 80));
     if !git(&[&["-C", s.top.as_str()], who(&s.top), &["merge", "--no-ff", "--no-edit", "-m", &msg, br]].concat()).0 {

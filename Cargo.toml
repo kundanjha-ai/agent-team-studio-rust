@@ -30,6 +30,12 @@ tokio = { version = "1.55.0", features = ["rt-multi-thread", "net"] }
 ureq = "3.6.0"
 wry = { version = "0.58.2", optional = true }
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Security", "Win32_System_JobObjects"] }
+
+[target.'cfg(unix)'.dependencies]
+tokio = { version = "1.55.0", features = ["signal"] }
+
 [profile.dev]
 debug = "line-tables-only"
 

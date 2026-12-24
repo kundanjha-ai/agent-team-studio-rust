@@ -313,8 +313,10 @@ fn git(fw: i64) {
     assert_eq!(clone::folder(&db::get_task(r), false).1, b);
     let wt = PathBuf::from(db::get_task(r).s("worktree"));
     write(wt.join("blink.c"), "blink").unwrap();
-    write(wt.join("build/app.bin"), "b").unwrap();
-    assert_eq!(clone::save(&db::get_task(k), "Task: blink").unwrap(), format!("Saved 1 changed file(s) as a commit on {b}."));
+    write(wt.join("fw/build/app.bin"), "b").unwrap();
+    write(wt.join("fw/build/CMakeCache.txt"), "").unwrap(); // CMake's output: left out
+    write(wt.join("build/gen.py"), "mine").unwrap(); // just a folder with that name: work
+    assert_eq!(clone::save(&db::get_task(k), "Task: blink").unwrap(), format!("Saved 2 changed file(s) as a commit on {b}."));
     assert!(clone::save(&db::get_task(k), "again").is_none() && !mine.join("blink.c").exists());
     let c = clone::changes(r).unwrap();
     assert!(c.commits.len() == 1 && c.stat.contains("blink.c") && !c.diff.contains("app.bin") && c.base == "main");
@@ -328,7 +330,18 @@ fn git(fw: i64) {
     write(mine.join("a.c"), "dirty").unwrap();
     no(clone::merge(r), "not committed");
     run(&mine, &["checkout", "--", "a.c"]);
-    assert!(clone::merge(r).unwrap().starts_with("Merged into main") && text_of(mine.join("blink.c")) == "blink" && !wt.exists());
+    write(wt.join("late.c"), "not saved").unwrap();
+    write(wt.join("blink.c"), "changed").unwrap();
+    no(clone::merge(r), "2 file(s) in the copy are not committed");
+    assert!(wt.join("late.c").exists() && !mine.join("blink.c").exists() && clone::changes(r).unwrap().dirty == 2);
+    std::fs::remove_file(wt.join("late.c")).unwrap();
+    write(wt.join("blink.c"), "blink").unwrap();
+    assert!(
+        clone::merge(r).unwrap().starts_with("Merged into main")
+            && mine.join("build/gen.py").exists()
+            && text_of(mine.join("blink.c")) == "blink"
+            && !wt.exists()
+    );
     assert!(clone::changes(r).is_none() && run(&src, &["ls-files"]) == "a.c", "a merge is never pushed");
     no(clone::merge(r), "no branch copy");
 
@@ -539,6 +552,20 @@ fn chat(fw: i64) {
     work::cancel(bot.id());
     let kept = work::remove_teammate(fw, "dev-3").unwrap();
     assert!(kept.exists() && work::remove_teammate(fw, "lead").is_err(), "a removed teammate's file is kept; the lead stays");
+    // what gives rights waits for a click, and does what the click showed
+    let p = add(fw, "wants make", "writer");
+    let ask = |rule: &str| db::set_task(p, &[("status", "needs_you"), ("reason", "Asked"), ("pending_allow", &json!([rule]).to_string())]);
+    let allow = json!({"do": "approve_permissions", "task": p});
+    ask("Bash(make)");
+    assistant::offer(&allow);
+    let a = assistant::asks().pop().unwrap();
+    assert!(status(p) == "needs_you" && a.text.contains("Bash(make)"), "{}", a.text);
+    ask("Bash(make flash)");
+    assert!(assistant::decide(&a.id, true).unwrap_err().contains("changed") && status(p) == "needs_you");
+    assistant::offer(&allow);
+    assistant::decide(&assistant::asks().pop().unwrap().id, true).unwrap();
+    assert!(db::get_task(p).s("allowed").contains("make flash") && assistant::asks().is_empty());
+    work::cancel(p);
     assistant::post("pause fw please");
     until("the assistant", || !db::get_team(fw).on("running") && !assistant::typing());
     db::ex("UPDATE teams SET running=1 WHERE id=?", [fw]);
@@ -647,12 +674,44 @@ fn facts_and_requests(fw: i64) {
     let f = add(fw, "flash it", "writer");
     wait_for_you(f, "Which COM port?");
     reply(f, "done, there is no external LED on GPIO2 on the bench board");
-    assert!(status(f) == "done" && db::facts(fw).contains("no external LED on GPIO2"));
+    assert!(status(f) == "todo" && db::facts(fw).contains("no external LED on GPIO2"));
     let f2 = add(fw, "other task", "writer");
     assert!(work::context(&db::get_task(f2), "").contains("no external LED on GPIO2"), "every agent sees the team facts");
     wait_for_you(f2, "ready?");
     reply(f2, "board is not connected");
     assert!(!db::facts(fw).contains("not connected"));
+    // only a reply that says nothing else closes a task or adds a teammate
+    for (text, st) in
+        [("Skip the tests and finish the rest", "todo"), ("Complete the README too", "todo"), ("done, the build fails", "todo"), ("Done.", "done")]
+    {
+        wait_for_you(f, "?");
+        reply(f, text);
+        assert_eq!(status(f), st, "{text}");
+    }
+    let hire =
+        db::add_task(fw, NewTask { title: "Add?", owner: "you", kind: "hire", description: r#"{"name":"dev-9","copy_of":"dev"}"#, ..Default::default() });
+    wait_for_you(hire, "?");
+    assert!(work::reply(hire, "you don't need one", "", "you").is_err() && status(hire) == "needs_you");
+    reply(hire, "no thanks");
+    assert!(!T::names(db::get_team(fw).s("path")).contains(&"dev-9".to_string()));
+    // a cancelled task doesn't block the ones after it in silence
+    let gone = add(fw, "cancelled one", "writer");
+    let after = db::add_task(fw, NewTask { title: "after it", owner: "nobody", deps: &[gone], ..Default::default() });
+    work::cancel(gone);
+    work::ask_about_cancelled();
+    assert!(status(after) == "needs_you" && db::get_task(after).s("reason").contains("cancelled one"));
+    db::ex("UPDATE teams SET running=0 WHERE id=?", [fw]);
+    work::go_without(after).unwrap();
+    work::ask_about_cancelled();
+    assert!(status(after) == "todo" && work::go_without(after).is_err());
+    work::cancel(after);
+    // closing the app: working tasks wait for the next start
+    let w = add(fw, "cut off", "writer");
+    db::set_task(w, &[("status", "running")]);
+    work::requeue();
+    assert_eq!(status(w), "todo");
+    work::cancel(w);
+    db::ex("UPDATE teams SET running=1 WHERE id=?", [fw]);
     let h = add(fw, "probe hw", "writer");
     work::run_task(h);
     assert!(db::get_task(h).s("reason").starts_with(work::HW_ASK) && db::get_task(h).s("reason").contains("COM14"));

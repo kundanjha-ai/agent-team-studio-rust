@@ -1,6 +1,6 @@
 //! One task: what it needs from you, its report, activity, the code changes, and the reply box.
 use super::{Do, Form, NONE, Reply, common::*, confirm, html::*, live, lively, page as page_, team, there};
-use crate::{ai, auto, clone, db, db::Row, images, jira, team as T, trust, util::*, work};
+use crate::{ai, auto, clone, db, db::Row, engine, images, jira, team as T, trust, util::*, work};
 use serde_json::Value;
 
 fn caption(t: &str) -> Html {
@@ -153,10 +153,20 @@ fn needs(x: &Row) -> Html {
             folder,
             btn("Trust this folder and retry", "verified_user").cls("orange").post(format!("/do/task/trust/{id}"))
         )
+    } else if why.starts_with(work::GONE_ASK) {
+        h!(
+            r#"<div class="row">{}{}</div>"#,
+            btn("Go on without it", "play_arrow").cls("orange").post(format!("/do/task/without/{id}")),
+            btn("Cancel this task too", "close").cls("outline grey").post(format!("/do/task/cancel/{id}"))
+        )
     } else if !pend.is_empty() {
         h!(
-            r#"<div class="t14">Allowing this lets the agent use exactly these, for this task only:</div>{}<div>{}</div>"#,
-            each(&pend, |p| h!(r#"<div class="mono t13 any sel" style="background:#1a1b22;border-radius:4px;padding:4px 8px">{}</div>"#, p)),
+            r#"<div class="t14">Allowing this lets the agent use these, for this task only:</div>{}<div>{}</div>"#,
+            each(&pend, |p| h!(
+                r#"<div class="mono t13 any sel" style="background:#1a1b22;border-radius:4px;padding:4px 8px">{}{}</div>"#,
+                p,
+                when(engine::whole_tool(p), || h!(r#"<span class="warn"> · every use of this tool, not only this one</span>"#))
+            )),
             btn("Allow and retry", "check").cls("orange").post(format!("/do/task/allow/{id}"))
         )
     } else {
@@ -375,7 +385,7 @@ pub fn changes(id: i64) -> Html {
     let Some(c) = clone::changes(id) else { return Html::default() };
     let none = c.commits.is_empty();
     let warn: Vec<String> = [
-        (c.dirty > 0, format!("{} file(s) changed but not committed yet (saved after the next agent run)", c.dirty)),
+        (c.dirty > 0, format!("{} file(s) are not committed: merge waits, because it would lose them. They are in {}", c.dirty, c.worktree)),
         (c.behind > 0, format!("{} has {} newer commit(s), so merging may clash", c.base, c.behind)),
         (c.busy.is_some(), format!("Task #{} is still working: merge and discard wait for it", c.busy.unwrap_or(0))),
     ]
@@ -418,7 +428,7 @@ pub fn changes(id: i64) -> Html {
         when(!warn.is_empty(), || h!(r#"<div class="warn t12">{}</div>"#, warn.join(" · "))),
         when(!c.base.is_empty(), || btn(&format!("Merge into {}", c.base), "merge")
             .cls("orange")
-            .off(none || c.busy.is_some())
+            .off(none || c.busy.is_some() || c.dirty > 0)
             .dlg(format!("/dlg/git/merge/{id}"))
             .into_html()),
         when(!c.url.is_empty(), || btn("Push branch", "cloud_upload").outline().off(none).dlg(format!("/dlg/git/push/{id}")).into_html()),
@@ -442,8 +452,9 @@ pub fn git_dlg(p: &[&str]) -> Res<Reply> {
         "discard" => confirm(
             "Discard these changes?",
             text(format!(
-                "This deletes the copy and the branch {} on this PC, with its commits. It can't be undone (a pushed copy on the server stays).",
-                c.branch
+                "This deletes the copy and the branch {} on this PC, with its commits{}. It can't be undone (a pushed copy on the server stays).",
+                c.branch,
+                if c.dirty > 0 { format!(" and {} file(s) that are in no commit", c.dirty) } else { String::new() }
             )),
             yes("Discard", "delete_outline"),
             "Cancel",
@@ -516,13 +527,18 @@ pub fn act(p: &[&str], r: &Form) -> Res<Do> {
             db::log(&format!("You trusted this folder in Claude Code: {folder}"), id);
             Ok(d.ok("Folder trusted; the task will run again."))
         }
+        ("without", []) => {
+            work::go_without(id)?;
+            Ok(d)
+        }
         ("allow", []) => {
             work::approve(id)?;
             Ok(d)
         }
         ("reply", []) => {
             work::reply(id, &take(r, "text"), r.s("owner"), "you")?;
-            Ok(d.clear(&["text"]).ok("Sent. The agent will pick it up."))
+            let done = work::finished(db::get_task(id).s("status"));
+            Ok(d.clear(&["text"]).ok(if done { "This task is now done." } else { "Sent. The agent will pick it up." }))
         }
         ("ask", []) => {
             if r.s("ask").is_empty() {

@@ -18,17 +18,23 @@ pub const LEVELS: [(i64, &str); 3] = [
 ];
 /// A blocklist, not a sandbox. Claude Code's own deny rules and hooks still apply on top of this.
 const NEVER: &str = r"(?i)rm\s+-\w*[rf]|rmdir\s+/s|\bdel\s+/[sqf]|Remove-Item[^)]*-Recurse|\bformat\b|mkfs|git\s+push|--force|reset\s+--hard|clean\s+-\w*f|curl[^)]*\|\s*\w*sh|\bsudo\b|shutdown|\breg\s+(add|delete)|\.env\b|credential|password|secret|token|api[_-]?key|\bchmod\b|\bchown\b";
-const SKIP: [&str; 7] = [
+const SKIP: [&str; 8] = [
     "Agent stopped with an error",
     "App error",
     "Planning failed",
     "Claude Code doesn't trust",
     work::HW_ASK,   // only you can see the bench
+    work::GONE_ASK, // you cancelled it
     work::PLAN_ASK, // the lead doesn't approve its own plan
     ai::LIMIT_ASK,
 ];
 static DECIDING: LazyLock<Mutex<HashSet<i64>>> = LazyLock::new(Default::default);
 static SUGGESTING: LazyLock<Mutex<HashSet<i64>>> = LazyLock::new(Default::default);
+
+/// Rules the lead never allows: dangerous ones, and any for a whole tool.
+fn never(rule: &str) -> bool {
+    engine::whole_tool(rule) || re(NEVER).is_match(rule)
+}
 
 fn skipped(reason: &str) -> bool {
     SKIP.iter().any(|s| reason.starts_with(s))
@@ -71,6 +77,9 @@ pub fn sweep() {
 pub fn lead_takes(t: &Row, level: i64) -> bool {
     if level == 0 || t.s("pending_allow").contains("trust:") || t.s("reason").starts_with(ai::LIMIT_ASK) {
         return false; // an AI out of tokens can't decide either: the switch is yours (or automatic, see work::limit_hit)
+    }
+    if level < HARD && pending(t).iter().any(|p| engine::whole_tool(p)) {
+        return false; // it would allow every use of that tool
     }
     level >= HARD || (t.i("auto_n") < db::pref_n("max_decisions") && !skipped(t.s("reason")))
 }
@@ -207,7 +216,7 @@ pub fn decide(id: i64) -> Res<()> {
     }
     if !pend.is_empty() && dec == "allow" {
         let chosen = d["allow"].as_array().filter(|a| !a.is_empty()).map_or(pend.clone(), |a| a.iter().map(work::text).collect());
-        let (ok, refused): (Vec<String>, Vec<String>) = pend.iter().cloned().partition(|p| chosen.contains(p) && !re(NEVER).is_match(p));
+        let (ok, refused): (Vec<String>, Vec<String>) = pend.iter().cloned().partition(|p| chosen.contains(p) && !never(p));
         if !ok.is_empty() {
             set_task(id, &[("pending_allow", &json!(ok).to_string())]);
             db::log(&format!("Lead (auto-approval) allowed {}: {why}", ok.join(", ")), id);
@@ -333,7 +342,7 @@ pub fn suggest(id: i64) {
         s["answers"] = a.map(|a| json!({"answer": cut(&a["answer"], 1000), "why": cut(&a["why"], 200)})).collect();
     } else {
         let mut rec = d["recommend"].as_str().filter(|r| ["approve", "deny"].contains(r)).unwrap_or("");
-        if rec != "deny" && pend.iter().any(|p| re(NEVER).is_match(p)) {
+        if rec != "deny" && pend.iter().any(|p| never(p)) {
             rec = "check"; // never suggest approving what auto-approval would never allow
         }
         s["explain"] = json!(cut(&d["explain"], 300));
@@ -362,4 +371,6 @@ fn never_and_levels() {
     assert!(!lead_takes(&hw, 0) && !lead_takes(&hw, 1) && lead_takes(&hw, HARD));
     assert!(lead_takes(&row("Which port?", "0", "[]"), 1) && !lead_takes(&row("Which?", "3", "[]"), 1));
     assert!(!lead_takes(&row("x", "0", r#"["trust:C:/x"]"#), HARD));
+    assert!(!lead_takes(&row("x", "0", r#"["mcp__jira__edit"]"#), 1) && lead_takes(&row("x", "0", r#"["Bash(ls)"]"#), 1));
+    assert!(never("PowerShell") && never("PowerShell(Remove-Item x -Recurse)") && !never("PowerShell(Get-Date)"));
 }
