@@ -91,16 +91,22 @@ pub fn home() -> PathBuf {
     std::env::var_os(k).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."))
 }
 
-/// The absolute path with links followed where it exists, without Windows' \\?\ prefix. Works for missing paths too.
+/// The real path of something that exists, without Windows' \\?\ prefix.
+fn real(p: &Path) -> Option<PathBuf> {
+    let c = p.canonicalize().ok()?;
+    let s = c.to_string_lossy();
+    Some(match s.strip_prefix(r"\\?\") {
+        Some(r) if r.starts_with("UNC\\") => PathBuf::from(format!(r"\\{}", &r[4..])),
+        Some(r) => PathBuf::from(r),
+        None => c,
+    })
+}
+
+/// The absolute path with links and Windows' short names (RUNNER~1) followed. Of a missing path, the part that exists is.
 pub fn resolve(p: impl AsRef<Path>) -> PathBuf {
     let p = p.as_ref();
-    if let Ok(c) = p.canonicalize() {
-        let s = c.to_string_lossy();
-        return match s.strip_prefix(r"\\?\") {
-            Some(r) if r.starts_with("UNC\\") => PathBuf::from(format!(r"\\{}", &r[4..])),
-            Some(r) => PathBuf::from(r),
-            None => c,
-        };
+    if let Some(r) = real(p) {
+        return r;
     }
     let abs = std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
     let mut out = PathBuf::new();
@@ -113,7 +119,8 @@ pub fn resolve(p: impl AsRef<Path>) -> PathBuf {
             c => out.push(c),
         }
     }
-    out
+    let there = out.ancestors().find_map(|a| Some(real(a)?.join(out.strip_prefix(a).ok()?)));
+    there.unwrap_or(out)
 }
 
 /// Two spellings of the same folder give the same key.
@@ -366,6 +373,21 @@ pub fn guarded<T>(f: impl FnOnce() -> T) -> Res<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn missing_paths_resolve_like_their_folder() {
+        let d = crate::db::DATA_DIR.join("Paths");
+        std::fs::create_dir_all(&d).unwrap();
+        #[cfg(windows)]
+        let other = PathBuf::from(d.to_string_lossy().to_uppercase());
+        #[cfg(not(windows))]
+        let other = {
+            let l = d.with_file_name("paths-link");
+            let _ = std::os::unix::fs::symlink(&d, &l);
+            l
+        };
+        assert_eq!(resolve(other.join("no/x/../file.c")), resolve(&d).join("no").join("file.c"));
+    }
+
     #[test]
     fn cuts_and_words() {
         assert_eq!((head("añb", 2), tail("añb", 2), tail("ab", 9), tail("ab", 0)), ("añ", "ñb", "ab", ""));
