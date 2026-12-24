@@ -143,8 +143,10 @@ pub fn clean(team_id: i64, ids: &[i64], got: &Value) -> Plan {
     let rows: HashMap<i64, Row> = ids.iter().filter_map(|i| db::task(*i)).filter(|t| t.i("team_id") == team_id && mergeable(t)).map(|t| (t.id(), t)).collect();
     let names = T::names(db::get_team(team_id).s("path"));
     let known = |o: &Value| o.as_str().filter(|o| names.iter().any(|n| n == o)).map(str::to_string);
-    let mut edges: Vec<(i64, i64)> = q("SELECT d.* FROM deps d JOIN tasks t ON t.id=d.task_id WHERE t.team_id=?", [team_id]).iter().map(|d| (d.i("task_id"), d.i("depends_on"))).collect();
-    let mut rep: HashMap<i64, i64> = q("SELECT id, merged FROM tasks WHERE team_id=? AND merged!=''", [team_id]).iter().map(|t| (t.id(), t.i("merged"))).collect();
+    let mut edges: Vec<(i64, i64)> =
+        q("SELECT d.* FROM deps d JOIN tasks t ON t.id=d.task_id WHERE t.team_id=?", [team_id]).iter().map(|d| (d.i("task_id"), d.i("depends_on"))).collect();
+    let mut rep: HashMap<i64, i64> =
+        q("SELECT id, merged FROM tasks WHERE team_id=? AND merged!=''", [team_id]).iter().map(|t| (t.id(), t.i("merged"))).collect();
     let num = |v: &Value| v.as_i64().or_else(|| v.as_str().and_then(|s| s.parse().ok())).filter(|n| rows.contains_key(n));
     let why = |v: &Value| head(v["why"].as_str().unwrap_or(""), 200).to_string();
     let empty = vec![];

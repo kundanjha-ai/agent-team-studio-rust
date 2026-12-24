@@ -33,7 +33,11 @@ fn snapshot() -> String {
         let id = t.id();
         let c = q("SELECT status, COUNT(*) n FROM tasks WHERE team_id=? GROUP BY status", [id]);
         let c: Vec<String> = c.iter().map(|r| format!("{} {}", r.i("n"), r.s("status"))).collect();
-        let ag = if std::path::Path::new(t.s("path")).is_dir() { T::names(t.s("path")).iter().map(|n| db::labelled(id, n)).collect() } else { vec!["(folder missing)".to_string()] };
+        let ag = if std::path::Path::new(t.s("path")).is_dir() {
+            T::names(t.s("path")).iter().map(|n| db::labelled(id, n)).collect()
+        } else {
+            vec!["(folder missing)".to_string()]
+        };
         out.push(format!(
             "- Team {} (id {id}): {}{}; members: lead, {}; tasks: {}; tokens used {}",
             t.s("name"),

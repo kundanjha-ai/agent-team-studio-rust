@@ -4,12 +4,20 @@ use crate::{db, images, team as T, team_tests as tests, util::*, work};
 
 pub fn page(tid: i64) -> Res<Reply> {
     let (t, c) = (db::get_team(tid), tests::criteria(tid));
-    full(&format!("Tests · {}", t.s("name")), &format!("team{tid}"), 2, h!(
-        r#"{}<div class="fill scroll" data-keep="tests"><div class="col g12" style="padding:16px 24px">{}<div class="panel col p16" data-form><div class="sb t16">What good means for this team</div><div class="muted t12">The agents see this in every task, the reviewer checks it, and tests are marked against it.</div>{}{}{}<div>{}</div></div></div></div>"#,
-        team::head(tid, "Tests"), live("tests", body(tid)), area("good", "Good work (one check per line)", &c.good.join("\n")),
-        area("critical", "Critical mistakes (one per line): a single one fails the whole run", &c.critical.join("\n")), number("pass_mark", "Pass mark, in %", c.pass_mark, 1, 100).sty("width:160px"),
-        btn("Save", "").post(format!("/do/tests/criteria/{tid}"))
-    ))
+    full(
+        &format!("Tests · {}", t.s("name")),
+        &format!("team{tid}"),
+        2,
+        h!(
+            r#"{}<div class="fill scroll" data-keep="tests"><div class="col g12" style="padding:16px 24px">{}<div class="panel col p16" data-form><div class="sb t16">What good means for this team</div><div class="muted t12">The agents see this in every task, the reviewer checks it, and tests are marked against it.</div>{}{}{}<div>{}</div></div></div></div>"#,
+            team::head(tid, "Tests"),
+            live("tests", body(tid)),
+            area("good", "Good work (one check per line)", &c.good.join("\n")),
+            area("critical", "Critical mistakes (one per line): a single one fails the whole run", &c.critical.join("\n")),
+            number("pass_mark", "Pass mark, in %", c.pass_mark, 1, 100).sty("width:160px"),
+            btn("Save", "").post(format!("/do/tests/criteria/{tid}"))
+        ),
+    )
 }
 
 fn body(tid: i64) -> Html {
@@ -33,13 +41,24 @@ fn body(tid: i64) -> Html {
         };
         h!(
             r#"<div class="panel p12"><div class="row nw g12"><span title="{}">{}</span><div class="grow"><div class="sb t14 trunc">{}</div><div class="muted t12">{}</div></div>{}{}{}</div>{}</div>"#,
-            tip, icon(ic, 20, col), t.s("title"), db::display(tid, t.s("owner")), when(r.is_some_and(|r| r["critical"] == true), || tag("Critical mistake", "#2A1414", "#FF6B6B")),
-            ibtn("edit", "Edit").cls("small").dlg(format!("/dlg/tests/edit?team={tid}&id={}", t.id())), ibtn("delete_outline", "Delete this test").cls("small").post(format!("/do/tests/delete/{}", t.id())),
+            tip,
+            icon(ic, 20, col),
+            t.s("title"),
+            db::display(tid, t.s("owner")),
+            when(r.is_some_and(|r| r["critical"] == true), || tag("Critical mistake", "#2A1414", "#FF6B6B")),
+            ibtn("edit", "Edit").cls("small").dlg(format!("/dlg/tests/edit?team={tid}&id={}", t.id())),
+            ibtn("delete_outline", "Delete this test").cls("small").post(format!("/do/tests/delete/{}", t.id())),
             each(r, |r| {
                 let answer = work::text(&r["answer"]);
                 h!(
-                    r#"<div class="tx2 t13 any" style="margin:6px 0 0 32px">{}</div>{}"#, work::text(&r["why"]),
-                    when(!answer.is_empty(), || fold(&format!("a{}", t.id()), false, h!(r#"<span class="muted t14">The agent's answer</span>"#), markdown(&images::show(&answer))))
+                    r#"<div class="tx2 t13 any" style="margin:6px 0 0 32px">{}</div>{}"#,
+                    work::text(&r["why"]),
+                    when(!answer.is_empty(), || fold(
+                        &format!("a{}", t.id()),
+                        false,
+                        h!(r#"<span class="muted t14">The agent's answer</span>"#),
+                        markdown(&images::show(&answer))
+                    ))
                 )
             })
         )
@@ -54,15 +73,35 @@ fn body(tid: i64) -> Html {
         let tokens: i64 = r.json("results").as_array().into_iter().flatten().filter_map(|x| x["tokens"].as_i64()).sum();
         h!(
             r#"<div class="row g16 t13" style="padding:8px 16px;border-bottom:1px solid #1E242E"><span class="muted">{}</span><span class="sb">{} of {} ({}%){}</span><span style="color:{}">{}</span><span class="sp"></span><span class="mono muted">{} tokens</span></div>"#,
-            stamp_at(r.f("started"), "%d %b %Y, %H:%M"), s.good, s.total, s.pct, if s.critical > 0 { format!(", {} critical", s.critical) } else { String::new() }, if good { "#3DD68C" } else { "#B8C0CC" }, word, fmt(tokens)
+            stamp_at(r.f("started"), "%d %b %Y, %H:%M"),
+            s.good,
+            s.total,
+            s.pct,
+            if s.critical > 0 { format!(", {} critical", s.critical) } else { String::new() },
+            if good { "#3DD68C" } else { "#B8C0CC" },
+            word,
+            fmt(tokens)
         )
     };
     h!(
         r#"<div class="col g12"><div style="background:{};border-radius:12px;padding:14px 18px"><div class="b t16" style="color:{}">{}</div><div class="t14">{}{}</div></div><div class="row"><span class="sb t16 sp">Tests ({})</span>{}{}</div>{}{}{}</div>"#,
-        bg, fg, word, why, if running { format!(" {} of {} done.", last.len(), all.len()) } else { String::new() }, all.len(), btn("Add test", "add").cls("outline grey").dlg(format!("/dlg/tests/edit?team={tid}")),
-        if running { btn("Stop", "stop").cls("outline red").post(format!("/do/tests/stop/{tid}")) } else { btn("Run tests", "play_arrow").dlg(format!("/dlg/tests/run?team={tid}")) },
-        when(all.is_empty(), || h!(r#"<div class="panel" style="padding:24px"><div class="sb">Add 5 to 10 real jobs from the past where you know the right result.</div><div class="muted t14">Include easy, normal and tricky ones. You can also open a finished task and press “Save as test”.</div></div>"#)),
-        each(&all, one), when(!runs.is_empty(), || h!(r#"<div class="sb t16 mt8">Past runs</div><div class="panel">{}</div>"#, each(&runs, past)))
+        bg,
+        fg,
+        word,
+        why,
+        if running { format!(" {} of {} done.", last.len(), all.len()) } else { String::new() },
+        all.len(),
+        btn("Add test", "add").cls("outline grey").dlg(format!("/dlg/tests/edit?team={tid}")),
+        if running {
+            btn("Stop", "stop").cls("outline red").post(format!("/do/tests/stop/{tid}"))
+        } else {
+            btn("Run tests", "play_arrow").dlg(format!("/dlg/tests/run?team={tid}"))
+        },
+        when(all.is_empty(), || h!(
+            r#"<div class="panel" style="padding:24px"><div class="sb">Add 5 to 10 real jobs from the past where you know the right result.</div><div class="muted t14">Include easy, normal and tricky ones. You can also open a finished task and press “Save as test”.</div></div>"#
+        )),
+        each(&all, one),
+        when(!runs.is_empty(), || h!(r#"<div class="sb t16 mt8">Past runs</div><div class="panel">{}</div>"#, each(&runs, past)))
     )
 }
 
@@ -85,14 +124,26 @@ fn edit(tid: i64, r: &Form) -> Res<Reply> {
     names.extend(T::names(team.s("path")));
     let who = if names.iter().any(|n| n == x.s("owner")) { x.s("owner") } else { "lead" }.to_string();
     let names: Vec<(String, String)> = names.into_iter().map(|n| (n.clone(), db::labelled(tid, &n))).collect();
-    dialog(704, 0, h!(
-        r#"<h2>{}</h2><div class="muted t12">Best is a real job from the past where you know the right result. During a test the agent can only read files.</div>{}{}{}{}{}<div class="row nw">{}{}</div><div class="row right">{}{}</div>"#,
-        if r.has("id") { "Edit test" } else { "New test" }, input("title", "Short name", x.s("title")), area("job", "The job, as you would give it to the team", &job[0]), pics(&tid.to_string()),
-        area("expected", "The right result (the agent never sees this)", &job[1]).ph("e.g. The cause is the missing null check in ota_begin(). The fix must also free the buffer."),
-        when(from, || h!(r#"<div class="warn t12">This is the agent's own report. Change it to what the right result is.</div>"#)), select("owner", "Who does it", &names, &who).sty("width:33%"),
-        input("workdir", "Source code folder (optional)", x.s("workdir")).cls("grow").tip("For a bug that is already fixed, point to a copy of the code from before the fix"), btn("Cancel", "").flat().js("close"),
-        btn("Save test", "").post(format!("/do/tests/save/{tid}/{}", r.i("id")))
-    ))
+    dialog(
+        704,
+        0,
+        h!(
+            r#"<h2>{}</h2><div class="muted t12">Best is a real job from the past where you know the right result. During a test the agent can only read files.</div>{}{}{}{}{}<div class="row nw">{}{}</div><div class="row right">{}{}</div>"#,
+            if r.has("id") { "Edit test" } else { "New test" },
+            input("title", "Short name", x.s("title")),
+            area("job", "The job, as you would give it to the team", &job[0]),
+            pics(&tid.to_string()),
+            area("expected", "The right result (the agent never sees this)", &job[1])
+                .ph("e.g. The cause is the missing null check in ota_begin(). The fix must also free the buffer."),
+            when(from, || h!(r#"<div class="warn t12">This is the agent's own report. Change it to what the right result is.</div>"#)),
+            select("owner", "Who does it", &names, &who).sty("width:33%"),
+            input("workdir", "Source code folder (optional)", x.s("workdir"))
+                .cls("grow")
+                .tip("For a bug that is already fixed, point to a copy of the code from before the fix"),
+            btn("Cancel", "").flat().js("close"),
+            btn("Save test", "").post(format!("/do/tests/save/{tid}/{}", r.i("id")))
+        ),
+    )
 }
 
 pub fn dlg(p: &[&str], r: &Form) -> Res<Reply> {
@@ -106,8 +157,12 @@ pub fn dlg(p: &[&str], r: &Form) -> Res<Reply> {
             }
             confirm(
                 &format!("Run {n} test{}?", s(n)),
-                h!(r#"<div class="tx2 t14">Uses about {} tokens (a rough estimate) of your Claude allowance. The agents can only read files during tests. You can stop at any time.</div>"#, fmt(tests::estimate(tid))),
-                btn("Run tests", "play_arrow").post(format!("/do/tests/start/{tid}")), "Cancel",
+                h!(
+                    r#"<div class="tx2 t14">Uses about {} tokens (a rough estimate) of your Claude allowance. The agents can only read files during tests. You can stop at any time.</div>"#,
+                    fmt(tests::estimate(tid))
+                ),
+                btn("Run tests", "play_arrow").post(format!("/do/tests/start/{tid}")),
+                "Cancel",
             )
         }
         _ => Err(NONE.into()),

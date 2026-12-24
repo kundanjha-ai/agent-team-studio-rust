@@ -139,20 +139,35 @@ pub fn bar(pct: i64, height: i64, color: &str) -> Html {
     let (pct, r) = (pct.clamp(0, 100), height / 2);
     h!(
         r#"<div class="grow" style="height:{}px;border-radius:{}px;background:#232A36;overflow:hidden"><div style="width:{}%;height:100%;background:{}"></div></div>"#,
-        height, r, pct, color
+        height,
+        r,
+        pct,
+        color
     )
 }
 
 /// A folded part that remembers whether you opened it (by its key).
 pub fn fold(key: &str, open: bool, head: Html, body: Html) -> Html {
-    h!(r#"<details class="fold" data-k="{}"{}><summary>{}</summary><div class="foldin">{}</div></details>"#, key, Html(if open { " open" } else { "" }.into()), head, body)
+    h!(
+        r#"<details class="fold" data-k="{}"{}><summary>{}</summary><div class="foldin">{}</div></details>"#,
+        key,
+        Html(if open { " open" } else { "" }.into()),
+        head,
+        body
+    )
 }
 
 /// A button that opens a small menu. `face` is what the button looks like.
 pub fn menu(key: &str, face: W, body: Html) -> Html {
     h!(
         r#"<details class="menu" data-k="{}"><summary class="{}" style="{}"{}>{}{}</summary><div class="pop" popover="manual">{}</div></details>"#,
-        key, face.classes(), face.style, Html(face.attrs.clone()), when(!face.icon.is_empty(), || icon(&face.icon, face.icon_size(), "")), face.label, body
+        key,
+        face.classes(),
+        face.style,
+        Html(face.attrs.clone()),
+        when(!face.icon.is_empty(), || icon(&face.icon, face.icon_size(), "")),
+        face.label,
+        body
     )
 }
 
@@ -334,14 +349,21 @@ impl Show for W {
         let field = |x: Html| {
             h!(
                 r#"<label class="field{}" style="{}">{}{}{}</label>"#,
-                self.class, self.style, when(!self.label.0.is_empty(), || h!("<span>{}</span>", self.label)), x,
+                self.class,
+                self.style,
+                when(!self.label.0.is_empty(), || h!("<span>{}</span>", self.label)),
+                x,
                 when(!self.hint.is_empty(), || h!("<small>{}</small>", self.hint))
             )
         };
         let x = match self.kind {
             Kind::Button => h!(
                 r#"<button type="button" class="{}" style="{}"{}>{}{}</button>"#,
-                self.classes(), self.style, attrs, when(!self.icon.is_empty(), || icon(&self.icon, self.icon_size(), "")), self.label
+                self.classes(),
+                self.style,
+                attrs,
+                when(!self.icon.is_empty(), || icon(&self.icon, self.icon_size(), "")),
+                self.label
             ),
             Kind::Input => field(h!(r#"<input name="{}" value="{}"{}>"#, self.name, self.value, attrs)),
             // a line break first: the browser drops one there
@@ -350,7 +372,8 @@ impl Show for W {
                 let known = self.opts.iter().any(|(v, _)| *v == self.value);
                 field(h!(
                     r#"<select name="{}"{}>{}{}</select>"#,
-                    self.name, attrs,
+                    self.name,
+                    attrs,
                     when(!known && !self.value.is_empty(), || h!(r#"<option value="{}" selected>{}</option>"#, self.value, self.value)),
                     each(&self.opts, |(v, l)| h!(r#"<option value="{}"{}>{}</option>"#, v, yes(*v == self.value, "selected"), l))
                 ))
@@ -360,22 +383,39 @@ impl Show for W {
                 let id = format!("l-{}-{}", self.name, &crate::util::sha256(format!("{:?}", self.opts).as_bytes())[..8]);
                 field(h!(
                     r#"<input name="{}" value="{}" list="{}" autocomplete="off"{}><datalist id="{}">{}</datalist>"#,
-                    self.name, self.value, id, attrs, id,
+                    self.name,
+                    self.value,
+                    id,
+                    attrs,
+                    id,
                     each(&self.opts, |(v, l)| h!(r#"<option value="{}">{}</option>"#, v, if l == v { "" } else { l.as_str() }))
                 ))
             }
             Kind::Check | Kind::Switch => h!(
                 r#"<label class="{}{}" style="{}"><input type="checkbox" name="{}" value="{}"{}{}><span>{}</span></label>"#,
-                if self.kind == Kind::Check { "check" } else { "switch" }, self.class, self.style, self.name, self.value, yes(self.on, "checked"), attrs, self.label
+                if self.kind == Kind::Check { "check" } else { "switch" },
+                self.class,
+                self.style,
+                self.name,
+                self.value,
+                yes(self.on, "checked"),
+                attrs,
+                self.label
             ),
             Kind::Multi => h!(
                 r#"<div class="field{}" style="{}"><span>{}</span><details class="menu multi" data-k="m-{}"><summary>{}</summary><div class="pop" popover="manual"{}>{}</div></details></div>"#,
-                self.class, self.style, self.label, self.name,
+                self.class,
+                self.style,
+                self.label,
+                self.name,
                 self.opts.iter().filter(|(v, _)| self.picked.contains(v)).map(|(_, l)| l.as_str()).collect::<Vec<_>>().join(", "),
                 attrs,
                 each(&self.opts, |(v, l)| h!(
                     r#"<label class="check"><input type="checkbox" name="{}" value="{}"{}><span>{}</span></label>"#,
-                    self.name, v, yes(self.picked.contains(v), "checked"), l
+                    self.name,
+                    v,
+                    yes(self.picked.contains(v), "checked"),
+                    l
                 ))
             ),
         };
@@ -405,7 +445,11 @@ pub fn markdown(text: &str) -> Html {
                 if ok { e.clone() } else { Event::Text(format!("(picture: {dest_url}) ").into()) }
             }
             Event::End(TagEnd::Link | TagEnd::Image) => {
-                if keep.pop().unwrap_or(false) { e } else { Event::Text("".into()) }
+                if keep.pop().unwrap_or(false) {
+                    e
+                } else {
+                    Event::Text("".into())
+                }
             }
             e => e,
         }

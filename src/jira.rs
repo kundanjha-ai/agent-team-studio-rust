@@ -135,7 +135,12 @@ pub fn find_users(name: &str) -> Res<Vec<Person>> {
     let r = call("GET", &format!("/rest/api/3/user/search?query={}&maxResults=20", quote(name.trim(), "")), None)?;
     let s = |v: &Value| v.as_str().unwrap_or("").to_string();
     let ok = |u: &&Value| u["active"] != false && u["accountType"].as_str().unwrap_or("atlassian") == "atlassian";
-    Ok(r.as_array().into_iter().flatten().filter(ok).map(|u| Person { name: s(&u["displayName"]), id: s(&u["accountId"]), email: s(&u["emailAddress"]) }).collect())
+    Ok(r.as_array()
+        .into_iter()
+        .flatten()
+        .filter(ok)
+        .map(|u| Person { name: s(&u["displayName"]), id: s(&u["accountId"]), email: s(&u["emailAddress"]) })
+        .collect())
 }
 
 /// My open tickets, plus the team members' ones.
@@ -215,7 +220,10 @@ pub fn hierarchy(key: &str) -> Res<(Vec<Issue>, Option<Issue>)> {
     let mut below: HashMap<String, Vec<Issue>> = HashMap::new();
     let mut level = vec![key.to_string()];
     for _ in 0..3 {
-        let kids: Vec<Issue> = search(&format!("parent in ({}) ORDER BY key", level.join(", ")), 100)?.into_iter().filter(|k| is_key(&k.key) && seen.insert(k.key.clone())).collect();
+        let kids: Vec<Issue> = search(&format!("parent in ({}) ORDER BY key", level.join(", ")), 100)?
+            .into_iter()
+            .filter(|k| is_key(&k.key) && seen.insert(k.key.clone()))
+            .collect();
         level = kids.iter().map(|k| k.key.clone()).collect();
         kids.into_iter().for_each(|k| below.entry(k.parent.clone()).or_default().push(k));
         if level.is_empty() {
@@ -231,7 +239,8 @@ pub fn hierarchy(key: &str) -> Res<(Vec<Issue>, Option<Issue>)> {
 
 /// Add issues as To do tasks; skips ones this team already has. Returns how many were added.
 pub fn import(team_id: i64, issues: &[Issue], owner: &str, workdir: &str) -> usize {
-    let mut have: HashSet<String> = q("SELECT jira_key FROM tasks WHERE team_id=? AND jira_key!=''", [team_id]).iter().map(|r| r.s("jira_key").into()).collect();
+    let mut have: HashSet<String> =
+        q("SELECT jira_key FROM tasks WHERE team_id=? AND jira_key!=''", [team_id]).iter().map(|r| r.s("jira_key").into()).collect();
     let mut n = 0;
     for i in issues.iter().filter(|i| have.insert(i.key.clone())) {
         let (title, origin) = (format!("{}: {}", i.key, i.summary), format!("jira:{}", i.key));
@@ -280,7 +289,8 @@ pub fn transition(key: &str, id: &str) -> Res<()> {
 fn documents() {
     let d = json!({"type": "doc", "content": [{"type": "heading", "content": [{"type": "text", "text": "A"}]}, {"type": "paragraph", "content": [{"type": "text", "text": "b"}, {"type": "text", "text": "c"}]}]});
     assert_eq!(text(&d), "A\nbc\n");
-    let i = issue(&json!({"key": "FW-1", "fields": {"summary": "s", "priority": {"name": "High"}, "updated": "2026-12-01T10:20:30.000+0530", "subtasks": [1]}}));
+    let i =
+        issue(&json!({"key": "FW-1", "fields": {"summary": "s", "priority": {"name": "High"}, "updated": "2026-12-01T10:20:30.000+0530", "subtasks": [1]}}));
     assert_eq!((i.priority.as_str(), i.updated.as_str(), i.subtasks), ("high", "2026-12-01 10:20", 1));
     assert!(is_key("FW-12") && !is_key("FW-1 OR 1=1"));
 }

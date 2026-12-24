@@ -6,12 +6,19 @@ use std::path::Path;
 /// ⋯ on a team card: move it to a group (or a new one), take it out of its group, hide it.
 pub fn menu_of(t: &Row, groups: &[Row]) -> Html {
     let (id, now) = (t.id(), t.i("group_id"));
-    menu(&format!("t{id}"), ibtn("more_horiz", "More"), h!(
-        r#"<div class="eyebrow p8">Move to group</div>{}{}{}<div class="hr"></div>{}{}{}"#,
-        each(groups, |g| item(g.s("name"), if g.id() == now { "check" } else { "workspaces" }).post(format!("/do/teams/move/{id}/{}", g.id())).into_html()),
-        item("New group…", "add").dlg(format!("/dlg/teams/group?team={id}")), when(now > 0, || item("Remove from group", "logout").post(format!("/do/teams/move/{id}/0")).into_html()),
-        item("Create flow", "schema").dlg(format!("/dlg/flow?team={id}")), item("Hide team", "visibility_off").post(format!("/do/teams/hide/{id}")), item("Open team", "open_in_new").go(format!("/team/{id}"))
-    ))
+    menu(
+        &format!("t{id}"),
+        ibtn("more_horiz", "More"),
+        h!(
+            r#"<div class="eyebrow p8">Move to group</div>{}{}{}<div class="hr"></div>{}{}{}"#,
+            each(groups, |g| item(g.s("name"), if g.id() == now { "check" } else { "workspaces" }).post(format!("/do/teams/move/{id}/{}", g.id())).into_html()),
+            item("New group…", "add").dlg(format!("/dlg/teams/group?team={id}")),
+            when(now > 0, || item("Remove from group", "logout").post(format!("/do/teams/move/{id}/0")).into_html()),
+            item("Create flow", "schema").dlg(format!("/dlg/flow?team={id}")),
+            item("Hide team", "visibility_off").post(format!("/do/teams/hide/{id}")),
+            item("Open team", "open_in_new").go(format!("/team/{id}"))
+        ),
+    )
 }
 
 pub fn all(_r: &Form) -> Res<Reply> {
@@ -21,29 +28,48 @@ pub fn all(_r: &Form) -> Res<Reply> {
     let teams = db::q("SELECT * FROM teams ORDER BY name", []);
     let block = |gid: i64, name: &str| {
         let mine: Vec<&Row> = teams.iter().filter(|t| t.i("group_id") == gid).collect();
-        when(gid > 0 || !mine.is_empty(), || h!(
-            r#"<div class="panel"><div class="row nw" style="padding:12px 16px;border-bottom:1px solid #1E242E">{}<span class="sb t15 trunc">{}</span><span class="muted t12 sp">{} team{}</span>{}</div>{}{}</div>"#,
-            icon(if gid > 0 { "workspaces" } else { "inbox" }, 18, "#8B94A3"), name, mine.len(), s(mine.len()),
-            when(gid > 0, || h!(
-                "{}{}{}", btn("Open group", "").cls("flat small").go(format!("/group/{gid}")), ibtn("edit", "Rename").dlg(format!("/dlg/teams/rename/{gid}")),
-                ibtn("delete", "Delete group (teams stay)").dlg(format!("/dlg/teams/drop/{gid}"))
-            )),
-            when(mine.is_empty(), || h!(r#"<div class="muted t13" style="padding:12px 16px">No teams yet. Pick this group for a team below or in its Settings.</div>"#)),
-            each(&mine, |t| h!(
-                r#"<div class="row g12" style="padding:8px 16px;border-bottom:1px solid #1E242E;{}">{}<div class="col g0" style="flex:1 1 220px"><div class="sb trunc">{}</div><div class="mono muted t11 trunc">{}</div></div>{}{}{}{}</div>"#,
-                if t.on("hidden") { "opacity:.55" } else { "" }, dot(if t.on("running") { "#3DD68C" } else { "#5B6473" }), t.s("name"), t.s("path"),
-                tag(if t.on("running") { "Running" } else { "Paused" }, "#1E242E", "#B8C0CC"),
-                select("group", "", &opts, &gid.to_string()).sty("width:200px").a("aria-label", "Group").change(format!("/do/teams/group/{}", t.id())),
-                switch("hidden", "Hidden", t.on("hidden")).tip("Hidden teams still work; they just leave the sidebar and Home").change(format!("/do/teams/hidden/{}", t.id())),
-                btn("Open", "").cls("flat small").go(format!("/team/{}", t.id()))
-            ))
-        ))
+        when(gid > 0 || !mine.is_empty(), || {
+            h!(
+                r#"<div class="panel"><div class="row nw" style="padding:12px 16px;border-bottom:1px solid #1E242E">{}<span class="sb t15 trunc">{}</span><span class="muted t12 sp">{} team{}</span>{}</div>{}{}</div>"#,
+                icon(if gid > 0 { "workspaces" } else { "inbox" }, 18, "#8B94A3"),
+                name,
+                mine.len(),
+                s(mine.len()),
+                when(gid > 0, || h!(
+                    "{}{}{}",
+                    btn("Open group", "").cls("flat small").go(format!("/group/{gid}")),
+                    ibtn("edit", "Rename").dlg(format!("/dlg/teams/rename/{gid}")),
+                    ibtn("delete", "Delete group (teams stay)").dlg(format!("/dlg/teams/drop/{gid}"))
+                )),
+                when(mine.is_empty(), || h!(
+                    r#"<div class="muted t13" style="padding:12px 16px">No teams yet. Pick this group for a team below or in its Settings.</div>"#
+                )),
+                each(&mine, |t| h!(
+                    r#"<div class="row g12" style="padding:8px 16px;border-bottom:1px solid #1E242E;{}">{}<div class="col g0" style="flex:1 1 220px"><div class="sb trunc">{}</div><div class="mono muted t11 trunc">{}</div></div>{}{}{}{}</div>"#,
+                    if t.on("hidden") { "opacity:.55" } else { "" },
+                    dot(if t.on("running") { "#3DD68C" } else { "#5B6473" }),
+                    t.s("name"),
+                    t.s("path"),
+                    tag(if t.on("running") { "Running" } else { "Paused" }, "#1E242E", "#B8C0CC"),
+                    select("group", "", &opts, &gid.to_string()).sty("width:200px").a("aria-label", "Group").change(format!("/do/teams/group/{}", t.id())),
+                    switch("hidden", "Hidden", t.on("hidden"))
+                        .tip("Hidden teams still work; they just leave the sidebar and Home")
+                        .change(format!("/do/teams/hidden/{}", t.id())),
+                    btn("Open", "").cls("flat small").go(format!("/team/{}", t.id()))
+                ))
+            )
+        })
     };
-    page("All teams", "teams", 5, h!(
-        r#"<div class="row g12 low"><div class="col g4 sp"><h1 class="b t24">All teams</h1><div class="muted">Every team, hidden ones too. Put teams in groups such as Development or HR & management, and hide the ones you don't need in the sidebar.</div></div>{}</div>{}"#,
-        btn("Create team group", "workspaces").cls("outline grey").dlg("/dlg/teams/group"),
-        live("all", h!(r#"<div class="col g16">{}{}</div>"#, each(&groups, |g| block(g.id(), g.s("name"))), block(0, "Not in a group")))
-    ))
+    page(
+        "All teams",
+        "teams",
+        5,
+        h!(
+            r#"<div class="row g12 low"><div class="col g4 sp"><h1 class="b t24">All teams</h1><div class="muted">Every team, hidden ones too. Put teams in groups such as Development or HR & management, and hide the ones you don't need in the sidebar.</div></div>{}</div>{}"#,
+            btn("Create team group", "workspaces").cls("outline grey").dlg("/dlg/teams/group"),
+            live("all", h!(r#"<div class="col g16">{}{}</div>"#, each(&groups, |g| block(g.id(), g.s("name"))), block(0, "Not in a group")))
+        ),
+    )
 }
 
 pub fn group(gid: i64) -> Res<Reply> {
@@ -59,43 +85,81 @@ pub fn group(gid: i64) -> Res<Reply> {
     let body = h!(
         r#"<div class="col g16"><div class="panel col" style="padding:16px 18px"><div class="row"><span class="b sp">Tokens used by the group</span><span class="mono tx2">{}{}</span></div>{}</div>
 <div class="panel">{}{}{}</div><div class="panel">{}{}{}</div><div class="panel">{}{}{}</div></div>"#,
-        fmt(used), if budget > 0 { format!(" of {}", fmt(budget)) } else { " · no budget".into() }, when(budget > 0, || h!(r#"<div class="row">{}</div>"#, bar(pct, 6, if pct >= 90 { "#F87171" } else { "#6E7BFF" }))),
-        title("Teams"), when(teams.is_empty(), || none("No teams yet. Pick this group in a team's Settings or on All teams.")),
+        fmt(used),
+        if budget > 0 { format!(" of {}", fmt(budget)) } else { " · no budget".into() },
+        when(budget > 0, || h!(r#"<div class="row">{}</div>"#, bar(pct, 6, if pct >= 90 { "#F87171" } else { "#6E7BFF" }))),
+        title("Teams"),
+        when(teams.is_empty(), || none("No teams yet. Pick this group in a team's Settings or on All teams.")),
         each(&teams, |t| {
             let c = counts(t.id());
             let n = |k: &str| c.get(k).copied().unwrap_or(0);
             h!(
                 r#"<div class="row g16 link hov" style="{}" data-go="/team/{}"><span class="sb" style="min-width:160px">{}</span>{}<span class="sp"></span>{}<span class="muted t12">{} done</span><span class="mono muted t12" style="min-width:110px;text-align:right">{} tokens</span></div>"#,
-                LINE, t.id(), t.s("name"), running_pill(t.on("running")),
+                LINE,
+                t.id(),
+                t.s("name"),
+                running_pill(t.on("running")),
                 each([("todo", "to do"), ("running", "in progress"), ("review", "in review"), ("needs_you", "need you")], |(k, l)| when(n(k) > 0, || h!(
-                    r#"<span class="t12 {}">{} {}</span>"#, if k == "needs_you" { "warn" } else { "tx2" }, n(k), l
+                    r#"<span class="t12 {}">{} {}</span>"#,
+                    if k == "needs_you" { "warn" } else { "tx2" },
+                    n(k),
+                    l
                 ))),
-                n("done") + n("approved"), fmt(db::team_tokens(t.id()))
+                n("done") + n("approved"),
+                fmt(db::team_tokens(t.id()))
             )
         }),
-        title("Needs you"), when(items.is_empty(), || h!(r#"<div class="row" style="padding:0 18px 16px">{}<span class="tx2">All clear: nothing in this group is waiting for you.</span></div>"#, icon("check_circle", 20, "#3DD68C"))),
+        title("Needs you"),
+        when(items.is_empty(), || h!(
+            r#"<div class="row" style="padding:0 18px 16px">{}<span class="tx2">All clear: nothing in this group is waiting for you.</span></div>"#,
+            icon("check_circle", 20, "#3DD68C")
+        )),
         each(&items, |t| h!(
             r#"<div class="row nw g12 link hov" style="{}" data-go="/task/{}">{}<div class="col g0 grow"><div class="sb trunc">#{} {}</div><div class="muted t12 trunc">{}</div></div></div>"#,
-            LINE, t.id(), tag(t.s("team"), "#1E242E", "#B8C0CC"), t.id(), t.s("title"), head(first_line(t.s("reason")), 160)
+            LINE,
+            t.id(),
+            tag(t.s("team"), "#1E242E", "#B8C0CC"),
+            t.id(),
+            t.s("title"),
+            head(first_line(t.s("reason")), 160)
         )),
-        title("Leads' meetings"), when(mts.is_empty(), || none("No meetings yet. Start one below: the teams' leads discuss an agenda and write minutes.")),
+        title("Leads' meetings"),
+        when(mts.is_empty(), || none("No meetings yet. Start one below: the teams' leads discuss an agenda and write minutes.")),
         each(&mts, |m| h!(
             r#"<div class="row nw g12 link hov" style="{}" data-go="/meeting/{}">{}<span class="trunc sp">{}</span><span class="muted t12">{}</span></div>"#,
-            LINE, m.id(), tag(m.s("kind"), "#1E242E", "#B8C0CC"), head(m.s("agenda"), 110), m.s("status")
+            LINE,
+            m.id(),
+            tag(m.s("kind"), "#1E242E", "#B8C0CC"),
+            head(m.s("agenda"), 110),
+            m.s("status")
         ))
     );
     let who: Vec<(String, String)> = teams.iter().map(|t| (format!("{}/lead", t.id()), format!("{}/lead", t.s("name")))).collect();
     let all: Vec<String> = who.iter().map(|w| w.0.clone()).collect();
-    page(g.s("name"), "", 3, h!(
-        r#"<div class="col g4">{}<h1 class="b t24">{}</h1><div class="muted">{} team(s). Its leads can meet here, and its token budget covers all its teams.</div></div>{}
+    page(
+        g.s("name"),
+        "",
+        3,
+        h!(
+            r#"<div class="col g4">{}<h1 class="b t24">{}</h1><div class="muted">{} team(s). Its leads can meet here, and its token budget covers all its teams.</div></div>{}
 <div class="panel" data-form>{}</div>{}"#,
-        eyebrow("Team group"), g.s("name"), teams.len(), live("group", body),
-        fold("budget", false, h!("{}Settings: group token budget", icon("tune", 20, "")), h!(
-            r#"<div class="row low g12">{}{}<span class="muted t12">When the group passes it, its teams pause.</span></div>"#,
-            number("budget", "Token budget (0 = none)", budget, 0, 0).sty("width:220px"), btn("Save", "").post(format!("/do/teams/budget/{gid}"))
-        )),
-        when(!teams.is_empty(), || h!(r#"<div class="panel p16">{}</div>"#, meetings::form(0, gid, &who, &all, "New leads' meeting")))
-    ))
+            eyebrow("Team group"),
+            g.s("name"),
+            teams.len(),
+            live("group", body),
+            fold(
+                "budget",
+                false,
+                h!("{}Settings: group token budget", icon("tune", 20, "")),
+                h!(
+                    r#"<div class="row low g12">{}{}<span class="muted t12">When the group passes it, its teams pause.</span></div>"#,
+                    number("budget", "Token budget (0 = none)", budget, 0, 0).sty("width:220px"),
+                    btn("Save", "").post(format!("/do/teams/budget/{gid}"))
+                )
+            ),
+            when(!teams.is_empty(), || h!(r#"<div class="panel p16">{}</div>"#, meetings::form(0, gid, &who, &all, "New leads' meeting")))
+        ),
+    )
 }
 
 pub fn dlg(p: &[&str], r: &Form) -> Res<Reply> {
@@ -104,35 +168,58 @@ pub fn dlg(p: &[&str], r: &Form) -> Res<Reply> {
     match p {
         ["group"] => {
             let t = db::team(r.i("team"));
-            dialog(384, 0, h!(
-                r#"<h2>Create team group</h2><div class="tx2 t14">{}</div>{}<div class="row right">{}{}</div>"#,
-                t.as_ref().map_or("A group holds several teams, e.g. 'Engineering'. Their leads can meet and ask each other for help.".into(), |t| format!("{} goes into it.", t.s("name"))),
-                name("", "e.g. HR & management"), cancel,
-                btn(if t.is_some() { "Create and move" } else { "Create group" }, "").a("data-main", "").post(format!("/do/teams/new?team={}", t.map_or(0, |t| t.id())))
-            ))
+            dialog(
+                384,
+                0,
+                h!(
+                    r#"<h2>Create team group</h2><div class="tx2 t14">{}</div>{}<div class="row right">{}{}</div>"#,
+                    t.as_ref().map_or(
+                        "A group holds several teams, e.g. 'Engineering'. Their leads can meet and ask each other for help.".into(),
+                        |t| format!("{} goes into it.", t.s("name"))
+                    ),
+                    name("", "e.g. HR & management"),
+                    cancel,
+                    btn(if t.is_some() { "Create and move" } else { "Create group" }, "")
+                        .a("data-main", "")
+                        .post(format!("/do/teams/new?team={}", t.map_or(0, |t| t.id())))
+                ),
+            )
         }
         ["rename", g] => {
             let g = there("groups", super::id(g))?;
-            dialog(384, 0, h!(
-                r#"<h2>Rename group</h2>{}<div class="row right">{}{}</div>"#,
-                name(g.s("name"), ""), cancel, btn("Save", "").a("data-main", "").post(format!("/do/teams/rename/{}", g.id()))
-            ))
+            dialog(
+                384,
+                0,
+                h!(
+                    r#"<h2>Rename group</h2>{}<div class="row right">{}{}</div>"#,
+                    name(g.s("name"), ""),
+                    cancel,
+                    btn("Save", "").a("data-main", "").post(format!("/do/teams/rename/{}", g.id()))
+                ),
+            )
         }
         ["drop", g] => {
             let g = there("groups", super::id(g))?;
             let n = db::num("SELECT COUNT(*) FROM teams WHERE group_id=?", [g.id()]);
             confirm(
-                &format!("Delete the group '{}'?", g.s("name")), h!(r#"<div class="t14 tx2">Its {} team(s) stay and become 'Not in a group'. Nothing on disk changes.</div>"#, n),
-                btn("Delete group", "").cls("red").post(format!("/do/teams/drop/{}", g.id())), "Cancel",
+                &format!("Delete the group '{}'?", g.s("name")),
+                h!(r#"<div class="t14 tx2">Its {} team(s) stay and become 'Not in a group'. Nothing on disk changes.</div>"#, n),
+                btn("Delete group", "").cls("red").post(format!("/do/teams/drop/{}", g.id())),
+                "Cancel",
             )
         }
         ["look"] => {
             let about = suggest::gather(&r.all("src"));
-            dialog(830, 0, h!(
-                r#"<h2>What Claude would get</h2><div class="muted t12">Passwords, keys and email addresses are taken out automatically, but check it: an unusual one can be missed. Untick a source to leave it out.</div>
+            dialog(
+                830,
+                0,
+                h!(
+                    r#"<h2>What Claude would get</h2><div class="muted t12">Passwords, keys and email addresses are taken out automatically, but check it: an unusual one can be missed. Untick a source to leave it out.</div>
 <div class="mono t12 pre any sel scroll" style="max-height:60vh">{}</div>{}"#,
-                if about.is_empty() { "Nothing found in the sources you ticked." } else { &about }, foot(btn("Close", "").flat().js("close").into_html())
-            ))
+                    if about.is_empty() { "Nothing found in the sources you ticked." } else { &about },
+                    foot(btn("Close", "").flat().js("close").into_html())
+                ),
+            )
         }
         _ => Err(NONE.into()),
     }
@@ -204,7 +291,9 @@ pub fn suggest_panel() -> Html {
 <div class="t12 warn">The ticked notes are sent to Claude with your own account, without passwords, keys and email addresses. Uses about 15–30K tokens.</div><div class="row">{}{}</div></div>{}"#,
         each(suggest::SOURCES, |(k, l)| check("src", l, true).value(k).into_html()),
         input("wish", "Anything to keep in mind? (optional)", "").ph("e.g. something for my weekly reports").sty("max-width:580px"),
-        btn("Suggest teams", "lightbulb").post("/do/teams/suggest"), btn("See what is sent", "visibility").flat().post("/do/teams/look"), live("suggest", ideas())
+        btn("Suggest teams", "lightbulb").post("/do/teams/suggest"),
+        btn("See what is sent", "visibility").flat().post("/do/teams/look"),
+        live("suggest", ideas())
     )
 }
 
@@ -218,13 +307,19 @@ fn ideas() -> Html {
         "{}{}",
         when(!note.is_empty(), || h!(r#"<div class="t14 warn any">{}</div>"#, note)),
         when(!teams.is_empty(), || h!(
-            r#"<div class="eyebrow mt8">Suggested {}</div><div class="cards mt8">{}</div>"#, stamp_at(old["at"].as_f64().unwrap_or(0.0), "%d %b, %H:%M"),
+            r#"<div class="eyebrow mt8">Suggested {}</div><div class="cards mt8">{}</div>"#,
+            stamp_at(old["at"].as_f64().unwrap_or(0.0), "%d %b, %H:%M"),
             each(teams.iter().enumerate(), |(i, x)| {
                 let t = |v: &serde_json::Value, k: &str| v[k].as_str().unwrap_or("").to_string();
                 h!(
                     r#"<div class="panel col p16"><div class="b t15">{}</div><div class="tx2 t13">{}</div>{}<div class="sp"></div><div>{}</div></div>"#,
-                    t(x, "name").replace('_', " "), t(x, "why"),
-                    each(x["agents"].as_array().into_iter().flatten(), |a| h!(r#"<div><div class="t14 sb">{}</div><div class="muted t12">{}</div></div>"#, t(a, "name"), t(a, "role"))),
+                    t(x, "name").replace('_', " "),
+                    t(x, "why"),
+                    each(x["agents"].as_array().into_iter().flatten(), |a| h!(
+                        r#"<div><div class="t14 sb">{}</div><div class="muted t12">{}</div></div>"#,
+                        t(a, "name"),
+                        t(a, "role")
+                    )),
                     btn("Use this team", "arrow_forward").cls("small").post(format!("/do/create/idea/{i}"))
                 )
             })
@@ -238,7 +333,8 @@ pub fn import_panel() -> Html {
         r#"<div class="panel col p16" data-form><div class="t14 tx2">Pick a team folder, or a folder holding several teams. Every team found (a folder with .claude/agents) is added. Nothing in the folder is changed, and it uses no tokens.</div>
 <div class="row low">{}{}</div><div>{}</div></div>"#,
         input("folder", "Team folder", "").ph("Paste the folder's path, or press Browse").cls("grow").sty("max-width:580px").a("data-enter", ""),
-        btn("Browse…", "folder_open").flat().post("/do/folder/folder"), btn("Import team", "download").a("data-main", "").post("/do/teams/import")
+        btn("Browse…", "folder_open").flat().post("/do/folder/folder"),
+        btn("Import team", "download").a("data-main", "").post("/do/teams/import")
     )
 }
 

@@ -19,7 +19,11 @@ pub fn security(state: &str) -> (&'static str, &'static str, &'static str) {
 
 pub fn score_badge(r: &Value, color: &str) -> Html {
     let n = r["score"].as_i64().map_or("–".to_string(), |n| n.to_string());
-    h!(r#"<span class="tag" style="min-width:40px;justify-content:center;background:{};color:#0B0E13;font-size:13px" title="Risk score: 0 is safest, 100 is riskiest">{}</span>"#, color, n)
+    h!(
+        r#"<span class="tag" style="min-width:40px;justify-content:center;background:{};color:#0B0E13;font-size:13px" title="Risk score: 0 is safest, 100 is riskiest">{}</span>"#,
+        color,
+        n
+    )
 }
 
 fn pass_color(blocked: bool) -> &'static str {
@@ -29,9 +33,21 @@ fn pass_color(blocked: bool) -> &'static str {
 /// Where a skill came from; a GitHub one opens its page.
 pub fn source_tag(text: &str) -> Html {
     if let Some(c) = re(r"^(?:From )?(https://github\.com/([\w.-]+/[\w.-]+)/tree/\S+)").captures(text) {
-        return h!(r##"<span class="row nw g4 t12">{}<a class="trunc" style="color:#AAB4FF" target="_blank" rel="noopener noreferrer" href="{}" title="{}">GitHub · {}</a></span>"##, icon("open_in_new", 13, "#AAB4FF"), &c[1], text, &c[2]);
+        return h!(
+            r##"<span class="row nw g4 t12">{}<a class="trunc" style="color:#AAB4FF" target="_blank" rel="noopener noreferrer" href="{}" title="{}">GitHub · {}</a></span>"##,
+            icon("open_in_new", 13, "#AAB4FF"),
+            &c[1],
+            text,
+            &c[2]
+        );
     }
-    let ic = if text.starts_with("From this PC") { "computer" } else if text.is_empty() { "help_outline" } else { "edit_note" };
+    let ic = if text.starts_with("From this PC") {
+        "computer"
+    } else if text.is_empty() {
+        "help_outline"
+    } else {
+        "edit_note"
+    };
     let (say, tip) = if text.is_empty() { ("Source not recorded", "Added before the Studio saved this") } else { (text, text) };
     h!(r#"<span class="row nw g4 t12">{}<span class="muted trunc" title="{}">{}</span></span>"#, icon(ic, 13, "#8B94A3"), tip, say)
 }
@@ -43,7 +59,14 @@ pub fn findings(r: &Value) -> Html {
     h!(
         "{}{}{}",
         when(cover < 100.0, || small(&format!("Only {cover:.0}% of its files could be checked completely."))),
-        each(issues, |i| h!(r#"<div class="mono t12 any sel">{} · {} · {}:{} · {}</div>"#, t(&i["severity"]), t(&i["what"]), t(&i["file"]), t(&i["line"]), t(&i["text"]))),
+        each(issues, |i| h!(
+            r#"<div class="mono t12 any sel">{} · {} · {}:{} · {}</div>"#,
+            t(&i["severity"]),
+            t(&i["what"]),
+            t(&i["file"]),
+            t(&i["line"]),
+            t(&i["text"])
+        )),
         when(r.is_object() && issues.is_empty() && t(&r["error"]).is_empty(), || h!(r#"<div class="t14">Nothing found.</div>"#))
     )
 }
@@ -67,7 +90,11 @@ fn args(tid: i64, slot: &str, agent: &str) -> String {
 fn shield(state: &str, score: Option<i64>, url: String, text: &str) -> Html {
     let (color, name, word) = security(state);
     let tip = format!("{name}: {word}{}. Click for details", score.map_or(String::new(), |n| format!(", highest risk score {n} of 100")));
-    let b = if text.is_empty() { ibtn("shield", &tip).cls("small") } else { btn(&format!("{text}{}", score.map_or(String::new(), |n| format!(" · {n}"))), "shield").outline().tip(&tip) };
+    let b = if text.is_empty() {
+        ibtn("shield", &tip).cls("small")
+    } else {
+        btn(&format!("{text}{}", score.map_or(String::new(), |n| format!(" · {n}"))), "shield").outline().tip(&tip)
+    };
     b.sty(&format!("--c:{color}")).dlg(url).into_html()
 }
 
@@ -95,7 +122,11 @@ fn required(rows: &[Check]) -> Html {
     h!(
         r#"<div class="t14 b">What is required</div>{}{}"#,
         each(&todo, |t| line(t, "error_outline", "#FFB547")),
-        when(todo.is_empty(), || line(if rows.is_empty() { "Nothing: there are no skills to check." } else { "Nothing. Every skill passed, or you decided to keep it." }, "check_circle", "#3DD68C"))
+        when(todo.is_empty(), || line(
+            if rows.is_empty() { "Nothing: there are no skills to check." } else { "Nothing. Every skill passed, or you decided to keep it." },
+            "check_circle",
+            "#3DD68C"
+        ))
     )
 }
 
@@ -113,35 +144,55 @@ pub fn panel(tid: i64, agent: &str) -> Html {
         if found.is_empty() {
             small("No skills to check.")
         } else {
-            h!("{}{}", required(&found), each(&found, |s| {
-                let (color, _, word) = security(s.state);
-                let who: Vec<String> = alts::users(tid, &s.name).into_iter().map(|a| a.name).collect();
-                let head = h!(
-                    r#"{}<span class="b">{}</span><span class="t14">{}</span><span class="muted t12 trunc">Used by: {}</span>"#,
-                    score_badge(&s.result, color), s.name, word, if who.is_empty() { "no agent lists it".into() } else { who.join(", ") }
-                );
-                let kept = s.state == "kept";
-                fold(&format!("sk-{}", s.name), false, head, h!(
-                    r#"<div class="col">{}{}{}{}</div>"#,
-                    when(s.at > 0.0, || small(&format!("Checked {}", stamp_at(s.at, "%d %b %Y, %H:%M")))),
-                    when(kept || s.state == "blocked", || h!(
-                        r#"<div class="t14">Why it failed: {}. Read the findings: some are normal for what a skill does. Changing it is your choice.</div><div>{}</div>"#,
-                        s.why, btn(if kept { "Undo keep" } else { "Keep it" }, "check").cls("outline small").post(format!("/do/skills/keep/{}?{}", if kept { 0 } else { 1 }, args(tid, &s.name, "")))
-                    )),
-                    findings(&s.result),
-                    if who.is_empty() {
-                        small("No agent lists this skill, so there is nothing to change here.")
-                    } else {
-                        h!(r#"<div class="t14 b mt8">Change this skill</div>{}"#, options(tid, &s.name, agent))
-                    }
-                ))
-            }))
+            h!(
+                "{}{}",
+                required(&found),
+                each(&found, |s| {
+                    let (color, _, word) = security(s.state);
+                    let who: Vec<String> = alts::users(tid, &s.name).into_iter().map(|a| a.name).collect();
+                    let head = h!(
+                        r#"{}<span class="b">{}</span><span class="t14">{}</span><span class="muted t12 trunc">Used by: {}</span>"#,
+                        score_badge(&s.result, color),
+                        s.name,
+                        word,
+                        if who.is_empty() { "no agent lists it".into() } else { who.join(", ") }
+                    );
+                    let kept = s.state == "kept";
+                    fold(
+                        &format!("sk-{}", s.name),
+                        false,
+                        head,
+                        h!(
+                            r#"<div class="col">{}{}{}{}</div>"#,
+                            when(s.at > 0.0, || small(&format!("Checked {}", stamp_at(s.at, "%d %b %Y, %H:%M")))),
+                            when(kept || s.state == "blocked", || h!(
+                                r#"<div class="t14">Why it failed: {}. Read the findings: some are normal for what a skill does. Changing it is your choice.</div><div>{}</div>"#,
+                                s.why,
+                                btn(if kept { "Undo keep" } else { "Keep it" }, "check").cls("outline small").post(format!(
+                                    "/do/skills/keep/{}?{}",
+                                    if kept { 0 } else { 1 },
+                                    args(tid, &s.name, "")
+                                ))
+                            )),
+                            findings(&s.result),
+                            if who.is_empty() {
+                                small("No agent lists this skill, so there is nothing to change here.")
+                            } else {
+                                h!(r#"<div class="t14 b mt8">Change this skill</div>{}"#, options(tid, &s.name, agent))
+                            }
+                        ),
+                    )
+                })
+            )
         }
     };
     h!(
         r#"<div class="col"><div class="row">{}<span class="b sp">Security check</span>{}</div>
 <div class="muted t12">NVIDIA SkillSpector scans the skills. 0 is safest, 100 is riskiest. Over {}, or any CRITICAL finding, fails. It runs on this PC, uses no Claude tokens and changes nothing.</div>{}</div>"#,
-        icon("security", 20, ""), btn(if agent.is_empty() { "Check skills" } else { "Check now" }, "shield").post(format!("/do/skills/check?{}", args(tid, "", agent))), scan::MAX_SCORE, rows
+        icon("security", 20, ""),
+        btn(if agent.is_empty() { "Check skills" } else { "Check now" }, "shield").post(format!("/do/skills/check?{}", args(tid, "", agent))),
+        scan::MAX_SCORE,
+        rows
     )
 }
 
@@ -156,24 +207,39 @@ pub fn options(tid: i64, slot: &str, agent: &str) -> Html {
             let ask = |how: &str, text: &str, ic: &str| btn(text, ic).cls("outline small").dlg(format!("/dlg/skills/ask/{how}?{at}"));
             h!(
                 r#"<div class="row">{}{}{}{}{}{}</div>"#,
-                ask("link", "Use a link", "link"), ask("find", "Search GitHub", "travel_explore"), ask("create", "Create with Claude", "auto_awesome"),
-                btn("From this PC", "computer").cls("outline small").post(format!("/do/skills/pc?{at}")), ask("library", "Library", "menu_book"),
+                ask("link", "Use a link", "link"),
+                ask("find", "Search GitHub", "travel_explore"),
+                ask("create", "Create with Claude", "auto_awesome"),
+                btn("From this PC", "computer").cls("outline small").post(format!("/do/skills/pc?{at}")),
+                ask("library", "Library", "menu_book"),
                 btn("Team's skills", "group").cls("outline small").dlg(format!("/dlg/skills/team?{at}"))
             )
         }
     };
     h!(
         r#"<div class="col">{}{}{}</div>"#,
-        top, notes(tid, slot),
+        top,
+        notes(tid, slot),
         each(alts::drafts(tid, slot), |x| {
             let bad = !x.blocked.is_empty();
             h!(
                 r#"<div class="box col g4"><div class="row">{}<span class="b">{}</span><span class="t14 sp">{}</span>{}{}</div><div class="muted t12 any">{}{}</div>{}</div>"#,
-                score_badge(&x.result, pass_color(bad)), x.name, if bad { "Failed, can't be used" } else { "Passed" },
-                when(!bad, || btn(if adding { "Add…" } else { "Replace…" }, "").cls("small").dlg(format!("/dlg/skills/use?{at}&id={}", quote(&x.id, ""))).into_html()),
+                score_badge(&x.result, pass_color(bad)),
+                x.name,
+                if bad { "Failed, can't be used" } else { "Passed" },
+                when(!bad, || btn(if adding { "Add…" } else { "Replace…" }, "")
+                    .cls("small")
+                    .dlg(format!("/dlg/skills/use?{at}&id={}", quote(&x.id, "")))
+                    .into_html()),
                 btn("Discard", "").cls("flat small").post(format!("/do/skills/discard?{at}&id={}", quote(&x.id, ""))),
-                x.source, if x.why.is_empty() { String::new() } else { format!(" · {}", x.why) },
-                fold(&format!("read-{}", x.id), false, h!("Read it before you decide"), h!(r#"<div class="col">{}{}</div>"#, findings(&x.result), skill_text(&x.folder)))
+                x.source,
+                if x.why.is_empty() { String::new() } else { format!(" · {}", x.why) },
+                fold(
+                    &format!("read-{}", x.id),
+                    false,
+                    h!("Read it before you decide"),
+                    h!(r#"<div class="col">{}{}</div>"#, findings(&x.result), skill_text(&x.folder))
+                )
             )
         })
     )
@@ -189,10 +255,13 @@ pub fn notes(tid: i64, slot: &str) -> Html {
 fn who(tid: i64, slot: &str, agent: &str) -> Html {
     let users = if slot == alts::NEW { vec![] } else { alts::users(tid, slot) };
     let all = if slot == alts::NEW { T::agents(db::get_team(tid).s("path")) } else { users.clone() };
-    h!(r#"<div class="t14">For which agents?</div>{}"#, each(all, |a| {
-        let on = if agent.is_empty() { users.contains(&a) } else { a.name == agent };
-        W::into_html(check("agents", &db::labelled(tid, &a.name), on).value(&a.name))
-    }))
+    h!(
+        r#"<div class="t14">For which agents?</div>{}"#,
+        each(all, |a| {
+            let on = if agent.is_empty() { users.contains(&a) } else { a.name == agent };
+            W::into_html(check("agents", &db::labelled(tid, &a.name), on).value(&a.name))
+        })
+    )
 }
 
 static LINK: Mutex<(String, String, Vec<String>)> = Mutex::new((String::new(), String::new(), vec![])); // the last link looked at: its repo and skills
@@ -201,23 +270,38 @@ pub fn dlg(p: &[&str], r: &Form) -> Res<Reply> {
     if let ["group", g] = p {
         let g = there("groups", super::id(g))?;
         let teams = group_teams(g.id());
-        return dialog(700, 2, h!(
-            r#"<div class="row"><h2 class="sp">Security of {}</h2>{}</div><div class="muted t12">0 is safest, 100 is riskiest. Over {}, or any CRITICAL finding, fails. A team's score is its riskiest skill. Uses no Claude tokens.</div>{}{}"#,
-            g.s("name"), btn("Check all teams", "shield").post(format!("/do/skills/checkgroup/{}", g.id())), scan::MAX_SCORE,
-            live("group-sec", h!(r#"<div class="col g12">{}{}</div>"#, when(teams.is_empty(), || small("No teams in this group yet.")), each(&teams, |t| {
-                let rows = scan::results(t.id(), None);
-                let (st, score) = scan::worst(&rows);
-                let (color, _, word) = security(st);
-                let busy = lock(&scan::BUSY).get(&t.id()).cloned();
-                h!(
-                    r#"<div class="box col"><div class="row nw">{}<span class="b trunc">{}</span><span class="t14 sp">{}</span>{}</div>{}</div>"#,
-                    score_badge(&serde_json::json!({"score": score}), color), t.s("name"), word,
-                    btn("Details", "").cls("outline small").dlg(format!("/dlg/skills/security?{}", args(t.id(), "", ""))),
-                    busy.map_or_else(|| required(&rows), |b| spinner(&format!("Checking skills: {b}")))
-                )
-            }))),
-            foot(btn("Close", "").flat().js("close").into_html())
-        ));
+        return dialog(
+            700,
+            2,
+            h!(
+                r#"<div class="row"><h2 class="sp">Security of {}</h2>{}</div><div class="muted t12">0 is safest, 100 is riskiest. Over {}, or any CRITICAL finding, fails. A team's score is its riskiest skill. Uses no Claude tokens.</div>{}{}"#,
+                g.s("name"),
+                btn("Check all teams", "shield").post(format!("/do/skills/checkgroup/{}", g.id())),
+                scan::MAX_SCORE,
+                live(
+                    "group-sec",
+                    h!(
+                        r#"<div class="col g12">{}{}</div>"#,
+                        when(teams.is_empty(), || small("No teams in this group yet.")),
+                        each(&teams, |t| {
+                            let rows = scan::results(t.id(), None);
+                            let (st, score) = scan::worst(&rows);
+                            let (color, _, word) = security(st);
+                            let busy = lock(&scan::BUSY).get(&t.id()).cloned();
+                            h!(
+                                r#"<div class="box col"><div class="row nw">{}<span class="b trunc">{}</span><span class="t14 sp">{}</span>{}</div>{}</div>"#,
+                                score_badge(&serde_json::json!({"score": score}), color),
+                                t.s("name"),
+                                word,
+                                btn("Details", "").cls("outline small").dlg(format!("/dlg/skills/security?{}", args(t.id(), "", ""))),
+                                busy.map_or_else(|| required(&rows), |b| spinner(&format!("Checking skills: {b}")))
+                            )
+                        })
+                    )
+                ),
+                foot(btn("Close", "").flat().js("close").into_html())
+            ),
+        );
     }
     let (tid, slot, agent) = (r.i("team"), r.s("slot"), r.s("agent"));
     if tid != alts::LIB {
@@ -228,17 +312,32 @@ pub fn dlg(p: &[&str], r: &Form) -> Res<Reply> {
     let instead = if old.is_empty() { String::new() } else { format!(": instead of {old}") };
     let cancel = btn("Cancel", "").flat().js("close");
     match p {
-        ["security"] => dialog(830, 1, h!(
-            r#"<h2>Security of {}</h2>{}{}"#,
-            if agent.is_empty() { db::get_team(tid).s("name").to_string() } else { db::display(tid, agent) }, live("sec", panel(tid, agent)),
-            foot(btn("Close", "").flat().js("close").into_html())
-        )),
-        ["change"] => named_dialog("change", 770, 1, h!(
-            r#"<h2>{}</h2><div class="muted t12">{} Every one is scanned first.</div>{}{}"#,
-            if adding { format!("Add a skill for {}", db::display(tid, agent)) } else { format!("Change {old}") },
-            if adding { "Get a skill, look at its score and text, then add it." } else { "Get another skill, look at its score and text, then replace it." },
-            live("opts", options(tid, slot, agent)), foot(btn("Close", "").flat().js("close").into_html())
-        )),
+        ["security"] => dialog(
+            830,
+            1,
+            h!(
+                r#"<h2>Security of {}</h2>{}{}"#,
+                if agent.is_empty() { db::get_team(tid).s("name").to_string() } else { db::display(tid, agent) },
+                live("sec", panel(tid, agent)),
+                foot(btn("Close", "").flat().js("close").into_html())
+            ),
+        ),
+        ["change"] => named_dialog(
+            "change",
+            770,
+            1,
+            h!(
+                r#"<h2>{}</h2><div class="muted t12">{} Every one is scanned first.</div>{}{}"#,
+                if adding { format!("Add a skill for {}", db::display(tid, agent)) } else { format!("Change {old}") },
+                if adding {
+                    "Get a skill, look at its score and text, then add it."
+                } else {
+                    "Get another skill, look at its score and text, then replace it."
+                },
+                live("opts", options(tid, slot, agent)),
+                foot(btn("Close", "").flat().js("close").into_html())
+            ),
+        ),
         ["ask", how] => {
             let title = match *how {
                 "library" => "Choose from the library",
@@ -250,7 +349,15 @@ pub fn dlg(p: &[&str], r: &Form) -> Res<Reply> {
             let mut lib: Vec<Draft> = alts::drafts(alts::LIB, alts::NEW);
             lib.retain(|x| x.blocked.is_empty());
             lib.sort_by(|a, b| a.name.cmp(&b.name));
-            let list: Vec<(String, String)> = lib.iter().map(|x| (x.id.clone(), format!("{} · score {}{}", x.name, x.result["score"], if x.why.is_empty() { String::new() } else { format!(" · {}", x.why) }))).collect();
+            let list: Vec<(String, String)> = lib
+                .iter()
+                .map(|x| {
+                    (
+                        x.id.clone(),
+                        format!("{} · score {}{}", x.name, x.result["score"], if x.why.is_empty() { String::new() } else { format!(" · {}", x.why) }),
+                    )
+                })
+                .collect();
             let need = if old.is_empty() { String::new() } else { alts::need_of(tid, old) };
             let stars = fmt(skills::MIN_STARS);
             let cost = match *how {
@@ -260,34 +367,79 @@ pub fn dlg(p: &[&str], r: &Form) -> Res<Reply> {
                 _ => format!("The repo needs {stars}+ stars. If it has several skills, you choose which. They are scanned first. Uses no Claude tokens. To use any other page as reference, choose Create instead."),
             };
             let then = match (tid == alts::LIB, *how) {
-                (true, "find" | "link") => "What it finds is listed under Waiting for your OK, with its security score. Nothing is in the library until you add it.",
+                (true, "find" | "link") => {
+                    "What it finds is listed under Waiting for your OK, with its security score. Nothing is in the library until you add it."
+                }
                 (true, _) => "What passes or fails is shown in the library. Failed skills can't be added to a team.",
                 _ => "Nothing changes in the team until you choose a result.",
             };
-            dialog(580, 0, h!(
-                r#"<h2>{}{}</h2>{}{}{}<div class="t12 warn">{}</div><div class="muted t12">{}</div><div class="row">{}{}</div>"#,
-                title, instead,
-                when(*how == "library", || h!(r#"{}<a class="t14" href="/library">Open the Skill library to see or add more</a>"#, select("id", "Skill", &list, ""))),
-                when(["find", "create"].contains(how), || area("need", "What must the skill do?", &need).ph("e.g. write performance appraisals from a score sheet").into_html()),
-                when(*how != "library", || input("link", if *how == "link" { "GitHub link to a repo, or to one skill" } else { "Link for reference (optional)" }, "").ph(if *how == "link" { "https://github.com/obra/superpowers" } else { "https://…" }).a("data-enter", "").into_html()),
-                cost, then,
-                btn(match *how { "find" => "Search", "create" => "Create", "library" => "Choose", _ => "Next" }, "").a("data-main", "").post(format!("/do/skills/get/{how}?{at}")), cancel
-            ))
+            dialog(
+                580,
+                0,
+                h!(
+                    r#"<h2>{}{}</h2>{}{}{}<div class="t12 warn">{}</div><div class="muted t12">{}</div><div class="row">{}{}</div>"#,
+                    title,
+                    instead,
+                    when(*how == "library", || h!(
+                        r#"{}<a class="t14" href="/library">Open the Skill library to see or add more</a>"#,
+                        select("id", "Skill", &list, "")
+                    )),
+                    when(["find", "create"].contains(how), || area("need", "What must the skill do?", &need)
+                        .ph("e.g. write performance appraisals from a score sheet")
+                        .into_html()),
+                    when(*how != "library", || input(
+                        "link",
+                        if *how == "link" { "GitHub link to a repo, or to one skill" } else { "Link for reference (optional)" },
+                        ""
+                    )
+                    .ph(if *how == "link" { "https://github.com/obra/superpowers" } else { "https://…" })
+                    .a("data-enter", "")
+                    .into_html()),
+                    cost,
+                    then,
+                    btn(
+                        match *how {
+                            "find" => "Search",
+                            "create" => "Create",
+                            "library" => "Choose",
+                            _ => "Next",
+                        },
+                        ""
+                    )
+                    .a("data-main", "")
+                    .post(format!("/do/skills/get/{how}?{at}")),
+                    cancel
+                ),
+            )
         }
         ["ticks"] => {
             let (_, repo, paths) = lock(&LINK).clone();
             let base = format!("https://github.com/{repo}/tree/");
             let have: Vec<String> = alts::drafts(tid, slot).iter().filter_map(|x| Some(x.source.strip_prefix(&base)?.split_once('/')?.1.to_string())).collect();
-            dialog(580, 0, h!(
-                r#"<h2>Skills in {}</h2><div class="muted t12">Tick the ones you want. Each is scanned before you can use it, up to a minute or two per skill. Uses no Claude tokens.</div>
+            dialog(
+                580,
+                0,
+                h!(
+                    r#"<h2>Skills in {}</h2><div class="muted t12">Tick the ones you want. Each is scanned before you can use it, up to a minute or two per skill. Uses no Claude tokens.</div>
 <div class="row nw">{}{}</div><div class="scroll" style="max-height:45vh">{}</div><div class="row">{}{}</div>"#,
-                repo, input("find", "", "").cls("grow").a("data-filter", ".tick").a("aria-label", "Search").ph(&format!("Search {} skills…", fmt(paths.len() as i64))), btn("All / none", "").cls("flat small").js("all"),
-                each(&paths, |p| h!(
-                    r#"<div class="row nw tick" style="padding:3px 0">{}{}<span class="muted t12 trunc ml" title="{}">{}</span></div>"#,
-                    check("path", p.rsplit('/').next().unwrap_or(p), have.contains(p)).value(p).off(have.contains(p)), when(have.contains(p), || h!(r#"<span class="muted t12">already here</span>"#)), p, p
-                )),
-                btn("Download and scan", "").post(format!("/do/skills/fetch?{at}&repo={}", quote(&repo, ""))), cancel
-            ))
+                    repo,
+                    input("find", "", "")
+                        .cls("grow")
+                        .a("data-filter", ".tick")
+                        .a("aria-label", "Search")
+                        .ph(&format!("Search {} skills…", fmt(paths.len() as i64))),
+                    btn("All / none", "").cls("flat small").js("all"),
+                    each(&paths, |p| h!(
+                        r#"<div class="row nw tick" style="padding:3px 0">{}{}<span class="muted t12 trunc ml" title="{}">{}</span></div>"#,
+                        check("path", p.rsplit('/').next().unwrap_or(p), have.contains(p)).value(p).off(have.contains(p)),
+                        when(have.contains(p), || h!(r#"<span class="muted t12">already here</span>"#)),
+                        p,
+                        p
+                    )),
+                    btn("Download and scan", "").post(format!("/do/skills/fetch?{at}&repo={}", quote(&repo, ""))),
+                    cancel
+                ),
+            )
         }
         ["use"] => {
             let x = alts::drafts(tid, slot).into_iter().find(|x| x.id == r.s("id")).ok_or("That skill is no longer here.")?;
@@ -295,22 +447,32 @@ pub fn dlg(p: &[&str], r: &Form) -> Res<Reply> {
                 &if adding { format!("Add {}?", x.name) } else { format!("Replace {old} with {}?", x.name) },
                 h!(
                     r#"{}<div class="muted t12">It applies from each agent's next task.{}</div>"#,
-                    who(tid, slot, agent), if adding { String::new() } else { format!(" {old} goes to the Skill bin, so you can restore it.") }
+                    who(tid, slot, agent),
+                    if adding { String::new() } else { format!(" {old} goes to the Skill bin, so you can restore it.") }
                 ),
-                btn(if adding { "Add" } else { "Replace" }, "").post(format!("/do/skills/use?{at}&id={}", quote(&x.id, ""))), "Cancel",
+                btn(if adding { "Add" } else { "Replace" }, "").post(format!("/do/skills/use?{at}&id={}", quote(&x.id, ""))),
+                "Cancel",
             )
         }
         ["team"] => {
             // exchange with a skill the team already has (it was scanned, or is shown as not checked)
-            let rows: Vec<(String, String)> = scan::results(tid, None).iter().filter(|r| r.state != "blocked" && r.name != old).map(|r| (r.name.clone(), format!("{} ({})", r.name, security(r.state).2))).collect();
+            let rows: Vec<(String, String)> = scan::results(tid, None)
+                .iter()
+                .filter(|r| r.state != "blocked" && r.name != old)
+                .map(|r| (r.name.clone(), format!("{} ({})", r.name, security(r.state).2)))
+                .collect();
             confirm(
-                &format!("Use a skill the team has{instead}"), h!("{}{}", select("skill", "Skill", &rows, ""), who(tid, slot, agent)),
-                btn(if adding { "Add" } else { "Replace" }, "").post(format!("/do/skills/swap?{at}")), "Cancel",
+                &format!("Use a skill the team has{instead}"),
+                h!("{}{}", select("skill", "Skill", &rows, ""), who(tid, slot, agent)),
+                btn(if adding { "Add" } else { "Replace" }, "").post(format!("/do/skills/swap?{at}")),
+                "Cancel",
             )
         }
         ["off"] => confirm(
-            &format!("Take {old} off {}?", db::display(tid, agent)), h!(r#"<div class="tx2 t14">It goes to the Skill bin on this page, so you can restore it.</div>"#),
-            btn("Take off", "").post(format!("/do/skills/off?{at}")), "Cancel",
+            &format!("Take {old} off {}?", db::display(tid, agent)),
+            h!(r#"<div class="tx2 t14">It goes to the Skill bin on this page, so you can restore it.</div>"#),
+            btn("Take off", "").post(format!("/do/skills/off?{at}")),
+            "Cancel",
         ),
         _ => Err(NONE.into()),
     }

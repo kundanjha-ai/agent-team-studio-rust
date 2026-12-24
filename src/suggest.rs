@@ -62,7 +62,13 @@ fn studio() -> Vec<String> {
 /// The text the user typed, or "" if this transcript line is something else (a tool result, a prompt made by an app…).
 pub fn typed(e: &Value) -> String {
     let on = |k: &str| e[k] == true;
-    if e["type"] != "user" || on("isMeta") || on("isSidechain") || e.get("toolUseResult").is_some() || e["entrypoint"] == "sdk-cli" || e["promptSource"] == "system" {
+    if e["type"] != "user"
+        || on("isMeta")
+        || on("isSidechain")
+        || e.get("toolUseResult").is_some()
+        || e["entrypoint"] == "sdk-cli"
+        || e["promptSource"] == "system"
+    {
         return String::new();
     }
     let mut t = match &e["message"]["content"] {
@@ -86,7 +92,8 @@ fn projects() -> Vec<PathBuf> {
 fn messages() -> Vec<String> {
     let old = std::time::SystemTime::now() - std::time::Duration::from_secs(90 * 86400);
     let ext = |p: &PathBuf| p.extension().is_some_and(|e| e == "jsonl");
-    let mut all: Vec<_> = projects().iter().flat_map(ls).filter(ext).filter_map(|p| Some((p.metadata().ok()?.modified().ok()?, p))).filter(|(at, _)| *at > old).collect();
+    let mut all: Vec<_> =
+        projects().iter().flat_map(ls).filter(ext).filter_map(|p| Some((p.metadata().ok()?.modified().ok()?, p))).filter(|(at, _)| *at > old).collect();
     all.sort_by_key(|x| std::cmp::Reverse(x.0));
     let (mut count, mut found) = (HashMap::<String, usize>::new(), vec![]);
     for (_, p) in all {
@@ -121,7 +128,12 @@ fn messages() -> Vec<String> {
 
 fn memory() -> Vec<String> {
     let md = |p: &PathBuf| p.extension().is_some_and(|e| e == "md") && name_of(p) != "MEMORY.md";
-    projects().iter().flat_map(|p| ls(p.join("memory"))).filter(md).map(|p| format!("- {}", short(&re(r"(?s)\A---\n.*?\n---\n").replace(&text_of(p), ""), 600))).collect()
+    projects()
+        .iter()
+        .flat_map(|p| ls(p.join("memory")))
+        .filter(md)
+        .map(|p| format!("- {}", short(&re(r"(?s)\A---\n.*?\n---\n").replace(&text_of(p), ""), 600)))
+        .collect()
 }
 
 /// The text Claude gets, cleaned of secrets.
@@ -151,8 +163,14 @@ pub fn parse(text: &str) -> Vec<Value> {
         if name.is_empty() || desc.is_empty() {
             continue;
         }
-        let agents: Vec<Value> =
-            t["agents"].as_array().into_iter().flatten().filter(|a| a.is_object()).take(8).map(|a| json!({"name": work::text(&a["name"]), "role": work::text(&a["role"])})).collect();
+        let agents: Vec<Value> = t["agents"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|a| a.is_object())
+            .take(8)
+            .map(|a| json!({"name": work::text(&a["name"]), "role": work::text(&a["role"])}))
+            .collect();
         out.push(json!({"name": head(&name, 40), "why": work::text(&t["why"]), "description": desc, "agents": agents}));
     }
     out.truncate(3);
@@ -211,7 +229,9 @@ pub fn start(about: String, wish: String) {
 
 #[test]
 fn secrets_and_typed() {
-    let t = clean("password: hunter2 and token is abc, mail a.b@c.com, git https://me:pw12@host/x ghp_abcdefghijklmnop1234 0123456789abcdef0123456789abcdef supercalifragilisticexpialidociousword");
+    let t = clean(
+        "password: hunter2 and token is abc, mail a.b@c.com, git https://me:pw12@host/x ghp_abcdefghijklmnop1234 0123456789abcdef0123456789abcdef supercalifragilisticexpialidociousword",
+    );
     for bad in ["hunter2", "abc,", "a.b@c.com", "pw12", "ghp_", "0123456789abcdef"] {
         assert!(!t.contains(bad), "{bad}: {t}");
     }

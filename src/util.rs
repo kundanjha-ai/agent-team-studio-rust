@@ -16,10 +16,7 @@ pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 /// Compiles each pattern once. Patterns are literals in this code, so a bad one is a bug.
 pub fn re(pat: &str) -> Regex {
     static CACHE: LazyLock<Mutex<HashMap<String, Regex>>> = LazyLock::new(Default::default);
-    lock(&CACHE)
-        .entry(pat.to_string())
-        .or_insert_with(|| Regex::new(pat).expect(pat))
-        .clone()
+    lock(&CACHE).entry(pat.to_string()).or_insert_with(|| Regex::new(pat).expect(pat)).clone()
 }
 
 /// Group `i` of the first match, trimmed.
@@ -131,9 +128,7 @@ pub fn text_of(p: impl AsRef<Path>) -> String {
 
 pub fn read(p: impl AsRef<Path>) -> Res<String> {
     let p = p.as_ref();
-    std::fs::read(p)
-        .map(|b| String::from_utf8_lossy(&b).trim_start_matches('\u{feff}').replace("\r\n", "\n"))
-        .map_err(|e| format!("{}: {e}", p.display()))
+    std::fs::read(p).map(|b| String::from_utf8_lossy(&b).trim_start_matches('\u{feff}').replace("\r\n", "\n")).map_err(|e| format!("{}: {e}", p.display()))
 }
 
 /// Writes a file, making its folder first.
@@ -293,7 +288,11 @@ pub fn unquote(s: &str) -> String {
 
 /// The pairs of "a=1&b=2" (a query, or a posted form).
 pub fn pairs(s: &str) -> Vec<(String, String)> {
-    s.split('&').filter(|x| !x.is_empty()).map(|x| x.split_once('=').unwrap_or((x, ""))).map(|(k, v)| (unquote(&k.replace('+', " ")), unquote(&v.replace('+', " ")))).collect()
+    s.split('&')
+        .filter(|x| !x.is_empty())
+        .map(|x| x.split_once('=').unwrap_or((x, "")))
+        .map(|(k, v)| (unquote(&k.replace('+', " ")), unquote(&v.replace('+', " "))))
+        .collect()
 }
 
 /// A web answer. `reset`: when GitHub's request limit starts again.
@@ -373,7 +372,10 @@ mod tests {
         assert_eq!((fmt(1234567), fmt(-1000), fmt(12)), ("1,234,567".into(), "-1,000".into(), "12".into()));
         assert_eq!(words(r#""C:\Program Files\x.exe" -m 'a b'"#, false), [r"C:\Program Files\x.exe", "-m", "a b"]);
         assert_eq!(words(r#"a\ b "c d" ''"#, true), ["a b", "c d", ""]);
-        assert_eq!((quote("a b/ä", "/"), unquote("a%20b%2"), pairs("a=1+2&b")), ("a%20b/%C3%A4".into(), "a b%2".into(), vec![("a".into(), "1 2".into()), ("b".into(), "".into())]));
+        assert_eq!(
+            (quote("a b/ä", "/"), unquote("a%20b%2"), pairs("a=1+2&b")),
+            ("a%20b/%C3%A4".into(), "a b%2".into(), vec![("a".into(), "1 2".into()), ("b".into(), "".into())])
+        );
         assert!(guarded(|| panic!("x {}", 1)).unwrap_err() == "x 1");
     }
 }

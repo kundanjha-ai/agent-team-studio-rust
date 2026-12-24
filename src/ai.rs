@@ -4,13 +4,8 @@ use crate::{db, db::Row, trust, util::*};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
-pub const KINDS: [(&str, &str); 5] = [
-    ("claude", "Claude"),
-    ("codex", "Codex (ChatGPT)"),
-    ("gemini", "Gemini"),
-    ("opencode", "OpenCode (any AI)"),
-    ("custom", "Custom command"),
-];
+pub const KINDS: [(&str, &str); 5] =
+    [("claude", "Claude"), ("codex", "Codex (ChatGPT)"), ("gemini", "Gemini"), ("opencode", "OpenCode (any AI)"), ("custom", "Custom command")];
 /// What "Add account" offers: name, kind, model hint. The model ids are starting hints; the Model box takes any text.
 pub const PRESETS: [(&str, &str, &str); 10] = [
     ("Claude", "claude", ""),
@@ -24,12 +19,8 @@ pub const PRESETS: [(&str, &str, &str); 10] = [
     ("Any other AI (OpenCode)", "opencode", ""),
     ("Custom command", "custom", ""),
 ];
-pub const ON_LIMIT: [(&str, &str); 4] = [
-    ("", "Use Studio setting"),
-    ("ask", "Ask me with a popup"),
-    ("auto", "Switch to the next account by itself"),
-    ("pause", "Pause the team and wait"),
-];
+pub const ON_LIMIT: [(&str, &str); 4] =
+    [("", "Use Studio setting"), ("ask", "Ask me with a popup"), ("auto", "Switch to the next account by itself"), ("pause", "Pause the team and wait")];
 const LIMIT_REST: f64 = 3600.0; // an account that hit its limit isn't picked again for an hour
 pub const LIMIT_ASK: &str = "AI limit reached: ";
 static HOME_DIR: LazyLock<PathBuf> = LazyLock::new(|| db::DATA_DIR.join("accounts"));
@@ -104,10 +95,7 @@ pub fn add(name: &str, kind: &str, model: &str, cmd: &str) -> Res<i64> {
     }
     let rank = db::num("SELECT COALESCE(MAX(rank),0) FROM accounts", []) + 1;
     let name = if name.trim().is_empty() { kind_name(kind) } else { name.trim() };
-    let id = db::ex(
-        "INSERT INTO accounts(name, kind, rank, created, model, cmd) VALUES(?,?,?,?,?,?)",
-        (name, kind, rank, now(), model.trim(), cmd.trim()),
-    );
+    let id = db::ex("INSERT INTO accounts(name, kind, rank, created, model, cmd) VALUES(?,?,?,?,?,?)", (name, kind, rank, now(), model.trim(), cmd.trim()));
     if kind != "custom" && db::one("SELECT 1 x FROM accounts WHERE kind=? AND home='' AND id!=?", (kind, id)).is_some() {
         let home = HOME_DIR.join(format!("{kind}-{id}"));
         std::fs::create_dir_all(&home).map_err(|e| e.to_string())?;

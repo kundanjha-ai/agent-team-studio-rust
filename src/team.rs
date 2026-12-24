@@ -40,7 +40,13 @@ pub fn agents(path: &str) -> Vec<Agent> {
             let (fm, _) = frontmatter(&p);
             let get = |k: &str, d: &str| fm.get(k).cloned().unwrap_or_else(|| d.to_string());
             if !get("name", "").is_empty() {
-                out.push(Agent { name: get("name", ""), description: get("description", ""), tools: get("tools", "(all)"), model: get("model", "inherit"), file: p });
+                out.push(Agent {
+                    name: get("name", ""),
+                    description: get("description", ""),
+                    tools: get("tools", "(all)"),
+                    model: get("model", "inherit"),
+                    file: p,
+                });
             }
         }
     }

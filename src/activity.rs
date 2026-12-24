@@ -72,7 +72,16 @@ pub fn runs(team_id: i64) -> Vec<Now> {
         .into_iter()
         .filter_map(|(k, i)| {
             let (t, agent, what, task_id) = describe(&k)?;
-            (team_id == 0 || t == team_id).then(|| Now { agent, what, task_id, tokens: i.tokens, ctx: i.ctx, window: window(&i.model), model: i.model, since: i.since })
+            (team_id == 0 || t == team_id).then(|| Now {
+                agent,
+                what,
+                task_id,
+                tokens: i.tokens,
+                ctx: i.ctx,
+                window: window(&i.model),
+                model: i.model,
+                since: i.since,
+            })
         })
         .collect()
 }
@@ -95,7 +104,11 @@ pub fn agents(team_id: i64) -> Vec<Who> {
     names
         .into_iter()
         .map(|n| Who {
-            description: if n == "lead" { "Plans work, assigns it and signs it off".into() } else { all.iter().find(|a| a.name == n).map_or(String::new(), |a| a.description.clone()) },
+            description: if n == "lead" {
+                "Plans work, assigns it and signs it off".into()
+            } else {
+                all.iter().find(|a| a.name == n).map_or(String::new(), |a| a.description.clone())
+            },
             runs: now.iter().filter(|r| r.agent == n).cloned().collect(),
             last: one("SELECT id, title, status, created FROM tasks WHERE team_id=? AND owner=? ORDER BY id DESC LIMIT 1", (team_id, &n)),
             today: db::num("SELECT COALESCE(SUM(tokens),0) FROM usage WHERE team_id=? AND agent=? AND ts>=?", (team_id, &n, midnight())),

@@ -90,13 +90,13 @@ const COLUMNS: &[(&str, &str, &str)] = &[
     ("tasks", "labels", "TEXT DEFAULT ''"),
     ("tasks", "jira_key", "TEXT DEFAULT ''"),
     ("tasks", "workdir", "TEXT DEFAULT ''"),
-    ("tasks", "kind", "TEXT DEFAULT 'task'"), // task | project | hire (the lead asks you to add a teammate)
-    ("tasks", "parent", "TEXT DEFAULT ''"),   // the project/task this one belongs to ('' = top level)
-    ("tasks", "merged", "TEXT DEFAULT ''"),   // the task whose run does this one's work too (together.rs)
-    ("tasks", "go", "TEXT DEFAULT ''"),       // '1' = you ran this task itself, although its team is paused
-    ("tasks", "auto_n", "TEXT DEFAULT '0'"),  // how many times the lead decided this in your place
+    ("tasks", "kind", "TEXT DEFAULT 'task'"),    // task | project | hire (the lead asks you to add a teammate)
+    ("tasks", "parent", "TEXT DEFAULT ''"),      // the project/task this one belongs to ('' = top level)
+    ("tasks", "merged", "TEXT DEFAULT ''"),      // the task whose run does this one's work too (together.rs)
+    ("tasks", "go", "TEXT DEFAULT ''"),          // '1' = you ran this task itself, although its team is paused
+    ("tasks", "auto_n", "TEXT DEFAULT '0'"),     // how many times the lead decided this in your place
     ("tasks", "suggestions", "TEXT DEFAULT ''"), // JSON hints for a "needs you" item
-    ("tasks", "lead_plan", "TEXT DEFAULT ''"), // JSON: the lead's plan while it waits for your OK
+    ("tasks", "lead_plan", "TEXT DEFAULT ''"),   // JSON: the lead's plan while it waits for your OK
     ("tasks", "branch", "TEXT DEFAULT ''"),
     ("tasks", "base", "TEXT DEFAULT ''"),
     ("tasks", "pushed_as", "TEXT DEFAULT ''"),
@@ -222,7 +222,9 @@ fn prepare(c: &Connection) -> rusqlite::Result<()> {
         }
     }
     if new {
-        c.execute_batch("ALTER TABLE creations ADD COLUMN since REAL DEFAULT 0; ALTER TABLE creations ADD COLUMN hidden INTEGER DEFAULT 0; UPDATE creations SET hidden=1")?;
+        c.execute_batch(
+            "ALTER TABLE creations ADD COLUMN since REAL DEFAULT 0; ALTER TABLE creations ADD COLUMN hidden INTEGER DEFAULT 0; UPDATE creations SET hidden=1",
+        )?;
     }
     if !c.prepare("SELECT 1 FROM accounts")?.exists([])? {
         // the normal Claude Code login
@@ -266,8 +268,21 @@ pub fn add_task(team_id: i64, t: NewTask) -> i64 {
         "INSERT INTO tasks(team_id,title,owner,done_when,origin,created,description,priority,due,labels,jira_key,workdir,kind,parent,go) \
          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         rusqlite::params![
-            team_id, t.title, t.owner, t.done_when, t.origin, now(), t.description, or(t.priority, "medium"), t.due, t.labels, t.jira_key,
-            t.workdir, or(t.kind, "task"), parent, go
+            team_id,
+            t.title,
+            t.owner,
+            t.done_when,
+            t.origin,
+            now(),
+            t.description,
+            or(t.priority, "medium"),
+            t.due,
+            t.labels,
+            t.jira_key,
+            t.workdir,
+            or(t.kind, "task"),
+            parent,
+            go
         ],
     );
     for d in t.deps {
@@ -440,11 +455,8 @@ pub fn facts_block(team_id: i64) -> String {
             lines.push(format!("{title}:\n{}", bullets(items)));
         }
     }
-    let head = if f.is_empty() {
-        String::new()
-    } else {
-        format!("Team facts from the user (true until the user changes them; never ask about these again):\n{f}\n")
-    };
+    let head =
+        if f.is_empty() { String::new() } else { format!("Team facts from the user (true until the user changes them; never ask about these again):\n{f}\n") };
     head + &lines.join("\n")
 }
 
@@ -463,10 +475,7 @@ pub fn set_nick(team_id: i64, agent: &str, nick: &str) {
     if nick.is_empty() || nick == agent {
         ex("DELETE FROM nicknames WHERE team_id=? AND agent=?", (team_id, agent));
     } else {
-        ex(
-            "INSERT INTO nicknames(team_id,agent,nick) VALUES(?,?,?) ON CONFLICT(team_id,agent) DO UPDATE SET nick=excluded.nick",
-            (team_id, agent, nick),
-        );
+        ex("INSERT INTO nicknames(team_id,agent,nick) VALUES(?,?,?) ON CONFLICT(team_id,agent) DO UPDATE SET nick=excluded.nick", (team_id, agent, nick));
     }
 }
 

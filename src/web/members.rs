@@ -62,24 +62,38 @@ fn detail(tid: i64, a: &T::Agent) -> Html {
         let at = format!("{me}&slot={}", quote(name, ""));
         h!(
             r#"<div class="box row nw g12">{}<div class="col g0 grow"><div class="b">{}</div><div class="muted t12 trunc" title="{}">{}</div>{}</div>{}{}</div>"#,
-            sk::score_badge(r.map_or(&Value::Null, |r| &r.result), color), name, word, if need.is_empty() { word } else { &need }, when(r.is_some(), || sk::source_tag(&alts::source(tid, name))),
-            btn("Change", "swap_horiz").cls("flat small").dlg(format!("/dlg/skills/change?{at}")), ibtn("close", "Take off (goes to the Skill bin)").dlg(format!("/dlg/skills/off?{at}"))
+            sk::score_badge(r.map_or(&Value::Null, |r| &r.result), color),
+            name,
+            word,
+            if need.is_empty() { word } else { &need },
+            when(r.is_some(), || sk::source_tag(&alts::source(tid, name))),
+            btn("Change", "swap_horiz").cls("flat small").dlg(format!("/dlg/skills/change?{at}")),
+            ibtn("close", "Take off (goes to the Skill bin)").dlg(format!("/dlg/skills/off?{at}"))
         )
     };
     h!(
         r#"<div class="panel col g16" style="padding:20px" data-form><div class="row nw g16">{}<div class="col g0 grow"><div class="t18 b trunc">{}</div><div class="muted t12">{}</div></div>{}</div>
 <div class="tx2 t14 any">{}</div><div class="row g16 low">{}{}</div>
 <div class="col">{}{}{}<div>{}</div></div><div class="col">{}{}{}</div></div>"#,
-        avatar(&a.name, 48, "", &shown), shown, a.name, ibtn("person_remove", "Remove from the team").cls("red").dlg(format!("/dlg/team/{tid}/unmember?agent={}", quote(&a.name, ""))),
+        avatar(&a.name, 48, "", &shown),
+        shown,
+        a.name,
+        ibtn("person_remove", "Remove from the team").cls("red").dlg(format!("/dlg/team/{tid}/unmember?agent={}", quote(&a.name, ""))),
         a.description,
-        input("nick", "Give it a name (optional)", db::nicks(tid).get(&a.name).map_or("", String::as_str)).ph("e.g. Asha").sty("width:260px").change(format!("/do/members/nick?{me}")),
+        input("nick", "Give it a name (optional)", db::nicks(tid).get(&a.name).map_or("", String::as_str))
+            .ph("e.g. Asha")
+            .sty("width:260px")
+            .change(format!("/do/members/nick?{me}")),
         select("model", "Model", &MODELS, &a.model).sty("width:260px").change(format!("/do/members/model?{me}")),
-        eyebrow("Skills"), each(&have, skill), when(have.is_empty(), || small("No skills yet.")),
+        eyebrow("Skills"),
+        each(&have, skill),
+        when(have.is_empty(), || small("No skills yet.")),
         btn("Add skill", "add").cls("outline small").dlg(format!("/dlg/skills/change?{me}&slot={}", alts::NEW)),
         eyebrow("Tools it may use"),
         multi("tools", "", &known, &tools).change(format!("/do/members/tools?{me}")).hint(""),
         h!(
-            r#"{}<div class="row low">{}</div>"#, when(tools.is_empty(), || small("Nothing chosen: it may use every tool. Choose some to limit it.")),
+            r#"{}<div class="row low">{}</div>"#,
+            when(tools.is_empty(), || small("Nothing chosen: it may use every tool. Choose some to limit it.")),
             input("more", "Another tool, by its exact name", "").ph("e.g. mcp__github__*").sty("width:260px").change(format!("/do/members/tools?{me}"))
         )
     )
@@ -90,10 +104,14 @@ fn summary(tid: i64) -> Html {
     let busy = lock(&scan::BUSY).get(&tid).cloned();
     let n = |s: &str, w: &str| Some(rows.iter().filter(|r| r.state == s).count()).filter(|n| *n > 0).map(|n| format!("{n} {w}"));
     let parts: Vec<String> =
-        [n("blocked", "failed"), n("changed", "changed, check again"), n("new", "not checked"), n("kept", "failed, you keep"), n("ok", "passed")].into_iter().flatten().collect();
+        [n("blocked", "failed"), n("changed", "changed, check again"), n("new", "not checked"), n("kept", "failed, you keep"), n("ok", "passed")]
+            .into_iter()
+            .flatten()
+            .collect();
     h!(
         r#"<div class="row nw g12">{}<span class="b no-shrink">Security check</span>{}<span class="tx2 t14 trunc">{}</span></div>"#,
-        icon("shield", 22, sk::security(scan::worst(&rows).0).0), when(busy.is_some(), || Html(r#"<span class="spin"></span>"#.into())),
+        icon("shield", 22, sk::security(scan::worst(&rows).0).0),
+        when(busy.is_some(), || Html(r#"<span class="spin"></span>"#.into())),
         match busy {
             Some(b) => format!("Checking {b}…"),
             None if parts.is_empty() => "No skills".into(),
@@ -106,13 +124,26 @@ fn bin(tid: i64) -> Html {
     let rows = alts::binned(tid);
     h!(
         r#"<div class="col g12">{}{}</div>"#,
-        small(if rows.is_empty() { "Empty. Skills you change or take off come here, so you can restore them." } else { "Skills you changed or took off. Restore gives the old one back to the same teammates." }),
+        small(if rows.is_empty() {
+            "Empty. Skills you change or take off come here, so you can restore them."
+        } else {
+            "Skills you changed or took off. Restore gives the old one back to the same teammates."
+        }),
         each(&rows, |e| {
             let r = &e.scan["result"];
-            let color = if !r.is_object() { "#8B94A3" } else if scan::why_blocked(r).is_empty() { "#3DD68C" } else { "#F87171" };
+            let color = if !r.is_object() {
+                "#8B94A3"
+            } else if scan::why_blocked(r).is_empty() {
+                "#3DD68C"
+            } else {
+                "#F87171"
+            };
             h!(
                 r#"<div class="row nw g12">{}<div class="col g0 grow"><div class="b">{}</div><div class="muted t12">{} · {}</div></div>{}</div>"#,
-                sk::score_badge(r, color), if e.new.is_empty() { format!("{} (taken off)", e.old) } else { format!("{} → {}", e.old, e.new) }, e.agents.join(", "), stamp_at(e.at, "%d %b %Y, %H:%M"),
+                sk::score_badge(r, color),
+                if e.new.is_empty() { format!("{} (taken off)", e.old) } else { format!("{} → {}", e.old, e.new) },
+                e.agents.join(", "),
+                stamp_at(e.at, "%d %b %Y, %H:%M"),
                 btn("Restore", "undo").cls("outline small").dlg(format!("/dlg/members/restore?team={tid}&id={}", quote(&e.id, "")))
             )
         })
@@ -128,52 +159,95 @@ pub fn page(tid: i64, r: &Form) -> Res<Reply> {
         let shown = db::display(tid, &a.name);
         h!(
             r#"<div class="agent" style="{}" data-q="a={}" aria-label="{}">{}<div class="col g0 grow"><div class="b trunc">{}</div><div class="muted t12 trunc">{} · {} skill{}</div></div>{}</div>"#,
-            if on { "border-color:var(--ac);background:#1A2030" } else { "" }, quote(&a.name, ""), a.name, avatar(&a.name, 36, "", &shown), shown, model_name(&a.model), n, s(n), sk::button(tid, &a.name, "")
+            if on { "border-color:var(--ac);background:#1A2030" } else { "" },
+            quote(&a.name, ""),
+            a.name,
+            avatar(&a.name, 36, "", &shown),
+            shown,
+            model_name(&a.model),
+            n,
+            s(n),
+            sk::button(tid, &a.name, "")
         )
     });
-    full(&format!("Team · {}", t.s("name")), &format!("team{tid}"), 3, h!(
-        r#"{}<div class="fill scroll" data-keep="members"><div class="col g16" style="padding:20px 24px">
+    full(
+        &format!("Team · {}", t.s("name")),
+        &format!("team{tid}"),
+        3,
+        h!(
+            r#"{}<div class="fill scroll" data-keep="members"><div class="col g16" style="padding:20px 24px">
 <div class="row"><span class="muted t13 sp">Members, skills, security and meetings of this team</span>{}</div>
 <div class="panel">{}</div>
 <div style="display:grid;gap:16px;grid-template-columns:270px minmax(0,1fr);align-items:start"><div class="col">{}{}</div>{}</div>
 <div class="panel">{}</div><div class="panel">{}</div><div class="panel">{}</div></div></div>"#,
-        team::head(tid, "Team"), btn("Meetings", "groups").cls("outline grey").tip("Hold a team meeting, or read past minutes").dlg(format!("/dlg/meetings/{tid}")),
-        fold("security", false, live("sec-sum", summary(tid)), live("sec-panel", sk::panel(tid, ""))),
-        live("mates", h!(r#"<div class="col">{}</div>"#, list)), btn("Add member", "person_add").cls("outline w100").dlg(format!("/dlg/members/add?team={tid}")),
-        live("mate", each(cur, |a| detail(tid, a))),
-        fold("add-skill", false, h!("{}Add one skill to several teammates", icon("library_add", 20, "")), h!(
-            r#"<div class="col">{}{}</div>"#,
-            small(&format!("Get a skill, read it, then choose who gets it. GitHub skills need {}+ stars, and every skill must pass the security check.", fmt(skills::MIN_STARS))),
-            live("add-opts", sk::options(tid, alts::NEW, ""))
-        )),
-        fold("lessons", false, h!("{}Lessons", icon("school", 20, "")), h!(
-            "{}{}", small("Rules suggested by run reviews. Apply writes one into the agent's file (or the team's CLAUDE.md); Undo puts the old file back."),
-            live("lessons", team::lessons_list(&lessons::of_team(tid), true))
-        )),
-        fold("bin", false, h!("{}Skill bin", icon("restore_from_trash", 20, "")), live("bin", bin(tid)))
-    ))
+            team::head(tid, "Team"),
+            btn("Meetings", "groups").cls("outline grey").tip("Hold a team meeting, or read past minutes").dlg(format!("/dlg/meetings/{tid}")),
+            fold("security", false, live("sec-sum", summary(tid)), live("sec-panel", sk::panel(tid, ""))),
+            live("mates", h!(r#"<div class="col">{}</div>"#, list)),
+            btn("Add member", "person_add").cls("outline w100").dlg(format!("/dlg/members/add?team={tid}")),
+            live("mate", each(cur, |a| detail(tid, a))),
+            fold(
+                "add-skill",
+                false,
+                h!("{}Add one skill to several teammates", icon("library_add", 20, "")),
+                h!(
+                    r#"<div class="col">{}{}</div>"#,
+                    small(&format!(
+                        "Get a skill, read it, then choose who gets it. GitHub skills need {}+ stars, and every skill must pass the security check.",
+                        fmt(skills::MIN_STARS)
+                    )),
+                    live("add-opts", sk::options(tid, alts::NEW, ""))
+                )
+            ),
+            fold(
+                "lessons",
+                false,
+                h!("{}Lessons", icon("school", 20, "")),
+                h!(
+                    "{}{}",
+                    small("Rules suggested by run reviews. Apply writes one into the agent's file (or the team's CLAUDE.md); Undo puts the old file back."),
+                    live("lessons", team::lessons_list(&lessons::of_team(tid), true))
+                )
+            ),
+            fold("bin", false, h!("{}Skill bin", icon("restore_from_trash", 20, "")), live("bin", bin(tid)))
+        ),
+    )
 }
 
 pub fn dlg(p: &[&str], r: &Form) -> Res<Reply> {
     let tid = r.i("team");
     there("teams", tid)?;
     match p {
-        ["add"] => dialog(580, 0, h!(
-            r#"<h2>Add a member</h2>{}{}{}{}{}<div class="row">{}{}</div>"#,
-            input("name", "Job name", "").ph("e.g. test-writer").a("autofocus", ""), input("desc", "What it does and when to use it", ""), select("model", "Model", &MODELS, "sonnet"),
-            multi("tools", "Tools it may use", &TOOLS, &["Read".into(), "Grep".into(), "Glob".into()]), area("instr", "Its instructions", ""),
-            btn("Add member", "").post(format!("/do/members/add?team={tid}")), btn("Cancel", "").flat().js("close")
-        )),
+        ["add"] => dialog(
+            580,
+            0,
+            h!(
+                r#"<h2>Add a member</h2>{}{}{}{}{}<div class="row">{}{}</div>"#,
+                input("name", "Job name", "").ph("e.g. test-writer").a("autofocus", ""),
+                input("desc", "What it does and when to use it", ""),
+                select("model", "Model", &MODELS, "sonnet"),
+                multi("tools", "Tools it may use", &TOOLS, &["Read".into(), "Grep".into(), "Glob".into()]),
+                area("instr", "Its instructions", ""),
+                btn("Add member", "").post(format!("/do/members/add?team={tid}")),
+                btn("Cancel", "").flat().js("close")
+            ),
+        ),
         ["restore"] => {
             let e = alts::binned(tid).into_iter().find(|e| e.id == r.s("id")).ok_or("That is no longer in the bin.")?;
             let why = if e.scan["result"].is_object() { scan::why_blocked(&e.scan["result"]) } else { String::new() };
             confirm(
                 &format!("Restore {} for {}?", e.old, e.agents.join(", ")),
                 h!(
-                    "{}{}", when(!e.new.is_empty(), || h!(r#"<div class="t14">It takes the place of {} again, and {} goes to the bin for those agents.</div>"#, e.new, e.new)),
+                    "{}{}",
+                    when(!e.new.is_empty(), || h!(
+                        r#"<div class="t14">It takes the place of {} again, and {} goes to the bin for those agents.</div>"#,
+                        e.new,
+                        e.new
+                    )),
                     when(!why.is_empty(), || h!(r#"<div class="t14 warn">Careful: {} failed the security check ({}).</div>"#, e.old, why))
                 ),
-                btn("Restore", "").post(format!("/do/members/restore?team={tid}&id={}", quote(&e.id, ""))), "Cancel",
+                btn("Restore", "").post(format!("/do/members/restore?team={tid}&id={}", quote(&e.id, ""))),
+                "Cancel",
             )
         }
         _ => Err(NONE.into()),

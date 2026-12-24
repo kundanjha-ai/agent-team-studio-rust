@@ -44,7 +44,11 @@ fn script(r: &Run, out: &mut Out) -> String {
     }
     if p.starts_with("Mark one test") {
         assert!(r.only == Some(&[]) && has("SECRET-EXPECTED") && has("brick the board"));
-        return if has("job unclear") { "no idea".into() } else { block(json!({"verdict": if has("job bad") { "fail" } else { "pass" }, "critical": has("job brick"), "why": "w"})) };
+        return if has("job unclear") {
+            "no idea".into()
+        } else {
+            block(json!({"verdict": if has("job bad") { "fail" } else { "pass" }, "critical": has("job brick"), "why": "w"}))
+        };
     }
     if has("in your team's chat") {
         assert!(r.plan);
@@ -65,7 +69,11 @@ fn script(r: &Run, out: &mut Out) -> String {
                     {"title": "download part", "owner": "dev", "done_when": "d", "depends_on": []}, {"title": "flash part", "owner": "dev-2", "done_when": "f", "depends_on": []}]}]}));
     }
     if has("Plan only") && has("vague thing") {
-        return block(if has("User's answers") { json!({"tasks": [{"title": "do vague thing on esp32", "owner": "writer", "done_when": "x"}]}) } else { json!({"questions": ["which board?"], "tasks": []}) });
+        return block(if has("User's answers") {
+            json!({"tasks": [{"title": "do vague thing on esp32", "owner": "writer", "done_when": "x"}]})
+        } else {
+            json!({"questions": ["which board?"], "tasks": []})
+        });
     }
     if has("As Team Lead, check") {
         assert!(r.plan);
@@ -100,8 +108,10 @@ fn script(r: &Run, out: &mut Out) -> String {
     if r.key.starts_with("create-") {
         assert!(r.plan, "the interview is read-only");
         return if has("plant staff") {
-            block(json!({"team_name": "hr", "summary": "s", "agents": [{"name": "jd-writer", "role": "JDs", "model": "haiku", "tools": ["Read", "Write"]}], "ask_first": [], "never": ["send email"],
-                "good": ["clear duties"], "critical": ["invents a salary"], "pass_mark": "90%", "output_folders": ["reports/", "../x", ".claude", "C:/x", "/etc"]}))
+            block(
+                json!({"team_name": "hr", "summary": "s", "agents": [{"name": "jd-writer", "role": "JDs", "model": "haiku", "tools": ["Read", "Write"]}], "ask_first": [], "never": ["send email"],
+                "good": ["clear duties"], "critical": ["invents a salary"], "pass_mark": "90%", "output_folders": ["reports/", "../x", ".claude", "C:/x", "/etc"]}),
+            )
         } else {
             "What roles do you hire for?".into()
         };
@@ -330,7 +340,14 @@ fn git(fw: i64) {
     let w2 = PathBuf::from(clone::folder(&db::get_task(r2), true).0);
     write(w2.join("t.c"), "t").unwrap();
     clone::save(&db::get_task(r2), "t").unwrap();
-    for (name, why) in [("bad name", "valid branch name"), ("", "valid branch name"), ("--force", "valid branch name"), ("main", "own branch"), ("feature/master", "own branch"), ("feature/x", "already exists")] {
+    for (name, why) in [
+        ("bad name", "valid branch name"),
+        ("", "valid branch name"),
+        ("--force", "valid branch name"),
+        ("main", "own branch"),
+        ("feature/master", "own branch"),
+        ("feature/x", "already exists"),
+    ] {
         no(clone::push(r2, name), why);
     }
     let name = "feature/APP-12-export-report";
@@ -389,7 +406,10 @@ fn tasks(fw: i64) {
     let helper = db::one("SELECT * FROM tasks WHERE origin=?", [format!("teammate:{cp}")]).unwrap();
     assert!(helper.s("owner") == "writer" && finished(cp) && db::get_task(cp).s("output").contains("GPIO 2"));
     let said = chats::messages(chats::team_chat(fw), 60);
-    assert!(said.iter().any(|m| m.s("who") == "dev" && m.s("text").contains("@writer")) && said.iter().any(|m| m.s("who") == "writer" && m.s("text").contains("GPIO 2")));
+    assert!(
+        said.iter().any(|m| m.s("who") == "dev" && m.s("text").contains("@writer"))
+            && said.iter().any(|m| m.s("who") == "writer" && m.s("text").contains("GPIO 2"))
+    );
     let bad = add(fw, "check pins", "writer");
     assert!(work::ask_teammate(bad, &[("nobody".into(), "hi".into())]).unwrap_err().contains("nobody"));
     work::cancel(bad);
@@ -481,8 +501,17 @@ fn chat(fw: i64) {
     db::set_nick(fw, "dev", "Asha");
     assert!(db::display(fw, "dev") == "Asha" && db::labelled(fw, "dev") == "Asha (dev)" && db::resolve_name(fw, "@asha").as_deref() == Some("dev"));
     for (text, who) in [
-        ("Hello asha, what are you doing>", "dev"), ("Asha, status?", "dev"), ("asha can you help", "dev"), ("Hi Asha and writer, status?", "dev,writer"), ("dev: status", "dev"),
-        ("Asha the deadline moved", "lead"), ("can we ask asha tomorrow?", "lead"), ("Hi Ashaan", "lead"), ("Hello team", "lead"), ("", "lead"), ("Hi Asha, ask @writer", "writer"),
+        ("Hello asha, what are you doing>", "dev"),
+        ("Asha, status?", "dev"),
+        ("asha can you help", "dev"),
+        ("Hi Asha and writer, status?", "dev,writer"),
+        ("dev: status", "dev"),
+        ("Asha the deadline moved", "lead"),
+        ("can we ask asha tomorrow?", "lead"),
+        ("Hi Ashaan", "lead"),
+        ("Hello team", "lead"),
+        ("", "lead"),
+        ("Hi Asha, ask @writer", "writer"),
     ] {
         assert_eq!(chats::targets(all, text).join(","), who, "{text}");
     }
@@ -632,7 +661,9 @@ fn facts_and_requests(fw: i64) {
     let ids: Vec<i64> = work::requests(fw).iter().map(Row::id).collect();
     assert!(ids.contains(&r) && !ids.contains(&s) && !ids.contains(&q));
     let (all, short) = (work::report(fw, 0.0, true), work::report(fw, 0.0, false));
-    assert!(all.contains(&format!("#{s} change delay")) && !short.contains(&format!("#{s} change delay")) && work::report_csv(fw, 0.0).contains("LED delay change"));
+    assert!(
+        all.contains(&format!("#{s} change delay")) && !short.contains(&format!("#{s} change delay")) && work::report_csv(fw, 0.0).contains("LED delay change")
+    );
     work::cancel(r);
     assert_eq!(work::delete(r), 3);
     db::set_tools(fw, ["jira", "git", "bogus"]);
@@ -672,8 +703,21 @@ fn tests_and_schedules(fw: i64) {
     assert_eq!(run(), "failed", "one critical mistake fails the run");
     assert!(on().contains("not turned on") && !db::get_team(fw).on("auto_approve"));
 
-    let new = schedules::New { team_id: fw, title: "Nightly".into(), goal: "look around".into(), kind: "task".into(), days: (0..7).collect(), at: "09:00".into(), until: "18:00".into(), approve: "team".into(), ..Default::default() };
-    assert!(schedules::save(&schedules::New { days: BTreeSet::new(), ..new.clone() }).is_err() && schedules::save(&schedules::New { until: "09:00".into(), ..new.clone() }).is_err());
+    let new = schedules::New {
+        team_id: fw,
+        title: "Nightly".into(),
+        goal: "look around".into(),
+        kind: "task".into(),
+        days: (0..7).collect(),
+        at: "09:00".into(),
+        until: "18:00".into(),
+        approve: "team".into(),
+        ..Default::default()
+    };
+    assert!(
+        schedules::save(&schedules::New { days: BTreeSet::new(), ..new.clone() }).is_err()
+            && schedules::save(&schedules::New { until: "09:00".into(), ..new.clone() }).is_err()
+    );
     let id = schedules::save(&new).unwrap();
     let s = || schedules::get(id).unwrap();
     assert!(schedules::next_run(&s(), now()).is_some() && schedules::when(&s()) == "Every day, 09:00 to 18:00");
@@ -700,7 +744,10 @@ fn several_together() {
     say(Some(&block(json!({"groups": [{"tasks": [t2, t1, 9999], "owner": "coder", "why": "same file"}, "junk"],
         "order": [{"first": t1, "then": t3, "why": "needs it"}, {"first": t3, "then": t2, "why": "a circle"}]}))));
     let p = together::analyse(tid, &ids);
-    assert!(p.groups.len() == 1 && p.groups[0].0 == [t1, t2] && p.order.iter().map(|o| (o.0, o.1)).collect::<Vec<_>>() == [(t1, t3)], "nothing may wait for itself");
+    assert!(
+        p.groups.len() == 1 && p.groups[0].0 == [t1, t2] && p.order.iter().map(|o| (o.0, o.1)).collect::<Vec<_>>() == [(t1, t3)],
+        "nothing may wait for itself"
+    );
     together::start(tid, &ids, &p.to_json());
     assert!(db::get_task(t2).s("merged") == t1.to_string() && db::get_task(pre).s("go") == "1" && db::get_task(other).s("go").is_empty());
     assert!(!work::ready_tasks().iter().any(|t| t.id() == t1), "the group waits for what its members wait for");
@@ -739,7 +786,11 @@ fn unescape(s: &str) -> String {
 /// Opens every page and window the app links to, starting at Home, and checks that each button leads somewhere.
 fn screens(fw: i64, qa: i64) {
     // something of every kind to show
-    for (i, (st, reason)) in [("todo", ""), ("needs_you", "which version?"), ("done", ""), ("approved", ""), ("stopped", "Paused by you."), ("needs_you", work::HW_ASK)].into_iter().enumerate() {
+    for (i, (st, reason)) in
+        [("todo", ""), ("needs_you", "which version?"), ("done", ""), ("approved", ""), ("stopped", "Paused by you."), ("needs_you", work::HW_ASK)]
+            .into_iter()
+            .enumerate()
+    {
         let id = add(fw, &format!("screen <b>{i}</b> \"quoted\" & more"), if i == 0 { "" } else { "dev" });
         db::set_task(id, &[("status", st), ("reason", reason), ("output", "a **report**")]);
         db::log("worked on `it`", id);
@@ -753,7 +804,10 @@ fn screens(fw: i64, qa: i64) {
     db::ex("INSERT INTO lessons(team_id,task_id,agent,rule,created) VALUES(?,1,'dev','rule',1)", [fw]);
 
     let link = re(r#"(data-dialog|data-go|data-load|data-echo|data-root|data-closing|href|data-post|data-change|data-q)="([^"]*)""#);
-    let mut todo: Vec<String> = ["/", "/create", "/create?idea=0", "/assistant", "/accounts", "/settings", "/library", "/schedules", "/schedules?tab=catalog", "/right", "/needs"].map(String::from).to_vec();
+    let mut todo: Vec<String> =
+        ["/", "/create", "/create?idea=0", "/assistant", "/accounts", "/settings", "/library", "/schedules", "/schedules?tab=catalog", "/right", "/needs"]
+            .map(String::from)
+            .to_vec();
     for t in [fw, qa] {
         todo.extend(["", "/tasks", "/pipeline", "/activity", "/jira", "/tests", "/members", "/chat"].map(|p| format!("/team/{t}{p}")));
     }
@@ -808,14 +862,33 @@ fn screens(fw: i64, qa: i64) {
         assert_eq!(web::dispatch(false, &format!("/team/{fw}/pipeline"), "", false, b"").code, 200);
     }
     // each button's address must be one the app knows. Not pressed for real: what starts programs, downloads or sends
-    let skip = ["/do/ai/", "/do/folder", "/do/clone", "/do/git", "/do/jira", "/do/skills", "/do/library/starters", "/do/library/trending", "/do/changes", "/do/flow", "/do/teams/find", "/do/teams/suggest"];
+    let skip = [
+        "/do/ai/",
+        "/do/folder",
+        "/do/clone",
+        "/do/git",
+        "/do/jira",
+        "/do/skills",
+        "/do/library/starters",
+        "/do/library/trending",
+        "/do/changes",
+        "/do/flow",
+        "/do/teams/find",
+        "/do/teams/suggest",
+    ];
     let mut bad = vec![];
     for u in posts.iter().filter(|u| !skip.iter().any(|s| u.starts_with(s))) {
         let (path, query) = u.split_once('?').unwrap_or((u, ""));
         let a = web::dispatch(true, path, query, false, b"");
         let text = String::from_utf8_lossy(&a.body).into_owned();
         let known = path.split('/').any(|x| x.parse::<i64>().is_ok()); // its task may be gone by an earlier button
-        if a.code != 200 && ((text == web::NONE && !known) || text.contains("called `") || text.contains("index out of") || text.contains("SQL") || text.contains("syntax error")) {
+        if a.code != 200
+            && ((text == web::NONE && !known)
+                || text.contains("called `")
+                || text.contains("index out of")
+                || text.contains("SQL")
+                || text.contains("syntax error"))
+        {
             bad.push(format!("{u}: {}", head(&text, 200)));
         }
     }

@@ -21,19 +21,102 @@ struct Job {
 
 /// Ready-made schedules. The first two are the examples shown when there are none yet.
 const CATALOG: [Job; 8] = [
-    Job { title: "Check open Jira bugs", kind: "task", goal: "Look at the Jira bugs opened since the last run, find the likely cause of each and plan fixes.", days: "0,1,2,3,4", at: "09:00", until: "18:00", icon: "bug_report", group: "Jira", about: "Each working morning the lead looks at new bugs and plans fixes." },
-    Job { title: "Weekly team tests", kind: "tests", goal: "", days: "4", at: "17:00", until: "19:00", icon: "science", group: "Testing", about: "Runs the team's tests every Friday evening." },
-    Job { title: "Nightly build check", kind: "task", goal: "Build every project in the workspace and report any build failure with its likely cause. Do not change code.", days: "0,1,2,3,4,5,6", at: "22:00", until: "02:00", icon: "build", group: "Build", about: "Catches a broken build overnight." },
-    Job { title: "Code review sweep", kind: "task", goal: "Review the changes made since the last run against the coding standards and list the problems found, most serious first.", days: "0,1,2,3,4", at: "14:00", until: "17:00", icon: "rate_review", group: "Quality", about: "A daily review of new changes." },
-    Job { title: "Test coverage gaps", kind: "task", goal: "Find code that has no test cases and suggest the most important tests to add, with the reason for each.", days: "2", at: "10:00", until: "13:00", icon: "fact_check", group: "Testing", about: "Weekly list of the tests most worth adding." },
-    Job { title: "Weekly release notes draft", kind: "task", goal: "Collect the work finished this week and draft release notes: new features, fixes and known issues.", days: "4", at: "15:00", until: "17:00", icon: "description", group: "Release", about: "A draft of this week's release notes every Friday." },
-    Job { title: "Dependency and security check", kind: "task", goal: "Check the components and libraries used for known security issues and outdated versions, and report what should be updated. Do not update anything.", days: "0", at: "10:00", until: "12:00", icon: "shield", group: "Security", about: "A Monday check of libraries for security issues." },
-    Job { title: "Stale branch report", kind: "task", goal: "List the git branches with no commits in the last 30 days and suggest which can be deleted. Do not delete or push anything.", days: "0", at: "09:00", until: "10:00", icon: "account_tree", group: "Git", about: "A weekly list of old branches to clean up." },
+    Job {
+        title: "Check open Jira bugs",
+        kind: "task",
+        goal: "Look at the Jira bugs opened since the last run, find the likely cause of each and plan fixes.",
+        days: "0,1,2,3,4",
+        at: "09:00",
+        until: "18:00",
+        icon: "bug_report",
+        group: "Jira",
+        about: "Each working morning the lead looks at new bugs and plans fixes.",
+    },
+    Job {
+        title: "Weekly team tests",
+        kind: "tests",
+        goal: "",
+        days: "4",
+        at: "17:00",
+        until: "19:00",
+        icon: "science",
+        group: "Testing",
+        about: "Runs the team's tests every Friday evening.",
+    },
+    Job {
+        title: "Nightly build check",
+        kind: "task",
+        goal: "Build every project in the workspace and report any build failure with its likely cause. Do not change code.",
+        days: "0,1,2,3,4,5,6",
+        at: "22:00",
+        until: "02:00",
+        icon: "build",
+        group: "Build",
+        about: "Catches a broken build overnight.",
+    },
+    Job {
+        title: "Code review sweep",
+        kind: "task",
+        goal: "Review the changes made since the last run against the coding standards and list the problems found, most serious first.",
+        days: "0,1,2,3,4",
+        at: "14:00",
+        until: "17:00",
+        icon: "rate_review",
+        group: "Quality",
+        about: "A daily review of new changes.",
+    },
+    Job {
+        title: "Test coverage gaps",
+        kind: "task",
+        goal: "Find code that has no test cases and suggest the most important tests to add, with the reason for each.",
+        days: "2",
+        at: "10:00",
+        until: "13:00",
+        icon: "fact_check",
+        group: "Testing",
+        about: "Weekly list of the tests most worth adding.",
+    },
+    Job {
+        title: "Weekly release notes draft",
+        kind: "task",
+        goal: "Collect the work finished this week and draft release notes: new features, fixes and known issues.",
+        days: "4",
+        at: "15:00",
+        until: "17:00",
+        icon: "description",
+        group: "Release",
+        about: "A draft of this week's release notes every Friday.",
+    },
+    Job {
+        title: "Dependency and security check",
+        kind: "task",
+        goal: "Check the components and libraries used for known security issues and outdated versions, and report what should be updated. Do not update anything.",
+        days: "0",
+        at: "10:00",
+        until: "12:00",
+        icon: "shield",
+        group: "Security",
+        about: "A Monday check of libraries for security issues.",
+    },
+    Job {
+        title: "Stale branch report",
+        kind: "task",
+        goal: "List the git branches with no commits in the last 30 days and suggest which can be deleted. Do not delete or push anything.",
+        days: "0",
+        at: "09:00",
+        until: "10:00",
+        icon: "account_tree",
+        group: "Git",
+        about: "A weekly list of old branches to clean up.",
+    },
 ];
 
 impl Job {
     fn row(&self) -> Row {
-        Row(json!({"title": self.title, "kind": self.kind, "goal": self.goal, "days": self.days, "at": self.at, "until": self.until}).as_object().cloned().unwrap_or_default())
+        Row(json!({"title": self.title, "kind": self.kind, "goal": self.goal, "days": self.days, "at": self.at, "until": self.until})
+            .as_object()
+            .cloned()
+            .unwrap_or_default())
     }
 }
 
@@ -72,52 +155,96 @@ pub fn hint(r: &Form) -> Html {
     let text = if r.s("kind") == "tests" {
         format!("On {when} at {a} the team's tests start. If they are still running at {b}{next}, they are stopped.")
     } else {
-        format!("On {when} at {a} the team is started and the lead plans this request. At {b}{next} the team is paused again (only if the schedule started it); work already running finishes its current step.")
+        format!(
+            "On {when} at {a} the team is started and the lead plans this request. At {b}{next} the team is paused again (only if the schedule started it); work already running finishes its current step."
+        )
     };
     h!(
         r#"<div class="row nw top" style="background:rgba(108,108,240,.08);border:1px solid rgba(108,108,240,.25);border-radius:10px;padding:10px 12px">{}<div class="col g4"><div class="t13">{}</div><div class="muted t12">Runs only while the Studio is open. The lead's plan waits for your OK unless the team has auto-approval, and every run counts against the budgets.</div></div></div>"#,
-        icon("info", 18, "#9d9dff"), text
+        icon("info", 18, "#9d9dff"),
+        text
     )
 }
 
 /// `s`: the schedule to change, or what a new one starts with.
 fn edit(s: &Row) -> Res<Reply> {
-    let teams: Vec<(String, String)> = db::q("SELECT id, name, auto_approve FROM teams ORDER BY name", []).iter().map(|t| (t.id().to_string(), t.s("name").to_string())).collect();
+    let teams: Vec<(String, String)> =
+        db::q("SELECT id, name, auto_approve FROM teams ORDER BY name", []).iter().map(|t| (t.id().to_string(), t.s("name").to_string())).collect();
     let first = teams.first().ok_or("Create a team first.")?.0.clone();
     let or = |k: &str, d: &str| if s.s(k).is_empty() { d.to_string() } else { s.s(k).to_string() };
     let (id, kind, days, o) = (s.i("id"), or("kind", "task"), or("days", "0,1,2,3,4"), schedules::opts(s));
     let team = if s.i("team_id") > 0 { s.i("team_id").to_string() } else { first };
-    let card = |k: &str, ic: &str, title: &str, text: &str| h!(
-        r#"<label class="kindcard{}"><input type="radio" name="kind" value="{}" data-kind{}><div class="row nw">{}<span class="b t14">{}</span></div><div class="muted t12">{}</div></label>"#,
-        if kind == k { " on" } else { "" }, k, Html(if kind == k { " checked" } else { "" }.into()), icon(ic, 20, "#9d9dff"), title, text
-    );
+    let card = |k: &str, ic: &str, title: &str, text: &str| {
+        h!(
+            r#"<label class="kindcard{}"><input type="radio" name="kind" value="{}" data-kind{}><div class="row nw">{}<span class="b t14">{}</span></div><div class="muted t12">{}</div></label>"#,
+            if kind == k { " on" } else { "" },
+            k,
+            Html(if kind == k { " checked" } else { "" }.into()),
+            icon(ic, 20, "#9d9dff"),
+            title,
+            text
+        )
+    };
     let auto = db::team(super::id(&team)).is_some_and(|t| t.i("auto_approve") > 0);
     let mut models = vec![("", "Team setting")];
     models.extend(MODELS.iter().filter(|m| m.0 != "inherit").copied());
     let plain = o == Opts { approve: "team".into(), model: String::new(), limit: 0, wait: false };
-    dialog(640, 0, h!(
-        r#"<div class="row nw g12">{}<div><h2>{}</h2><div class="muted t14">Work that repeats on its own, in a time window you choose.</div></div></div>{}{}<div class="row g12" style="align-items:stretch">{}{}</div>
+    dialog(
+        640,
+        0,
+        h!(
+            r#"<div class="row nw g12">{}<div><h2>{}</h2><div class="muted t14">Work that repeats on its own, in a time window you choose.</div></div></div>{}{}<div class="row g12" style="align-items:stretch">{}{}</div>
 <div class="col g12" data-show="kind=task">{}{}{}</div>{}<div class="row">{}<span style="width:8px"></span>{}{}</div><div class="row nw g12">{}{}</div><div data-echo="/part/schedules" data-on="kind,day,at,until"></div><div data-show="kind=task">{}</div><div class="row right">{}{}</div>"#,
-        badge_icon("event_repeat", 40, "rgba(108,108,240,.18)", "#9d9dff"), if id > 0 { "Edit schedule" } else { "New schedule" }, eyebrow("1 · What"), select("team", "Team", &teams, &team),
-        card("task", "assignment", "A request for the lead", "The lead plans it and the team does it"), card("tests", "science", "Run the team's tests", "Checks the team still works as expected"),
-        input("title", "Title", s.s("title")).ph("e.g. Check open Jira bugs"), area("goal", "What should the team do each time?", s.s("goal")).ph("e.g. Look at the Jira bugs opened since the last run, find the cause of each and plan fixes."),
-        input("workdir", "Source code folder (optional)", s.s("workdir")), eyebrow("2 · When"),
-        each(DAYS.iter().enumerate(), |(i, n)| h!(
-            r#"<label class="daychip" title="{}"><input type="checkbox" name="day" value="{}"{}>{}</label>"#, n, i, Html(if days.split(',').any(|d| d == i.to_string()) { " checked" } else { "" }.into()), &n[..2]
-        )),
-        btn("Weekdays", "").cls("flat small").post("/do/schedules/days/0,1,2,3,4"), btn("Every day", "").cls("flat small").post("/do/schedules/days/0,1,2,3,4,5,6"),
-        input("at", "Start time", &or("at", "09:00")).a("type", "time").cls("grow"), input("until", "Stop time", &or("until", "18:00")).a("type", "time").cls("grow"),
-        fold("opts", !plain, h!(r#"<span class="eyebrow">3 · Options (optional)</span>"#), h!(
-            r#"<div class="col g12"><div class="muted t14">Only for this schedule's requests. Leave them on Team setting to use the team's.</div><div class="row nw g12">{}{}</div>{}{}</div>"#,
-            select("approve", "Lead's plan", &[
-                ("team", if auto { "Team setting (auto-approve)" } else { "Team setting (asks you)" }), ("auto", "Approve the lead's plan automatically"), ("ask", "Always ask me first"),
-            ], &o.approve).cls("grow"),
-            select("model", "Lead's model for planning", &models, &o.model).cls("grow"),
-            number("limit", "Token limit per run (0 = no limit)", o.limit, 0, 0).a("step", "50000").tip("When the request and its tasks pass this many tokens, they are paused"),
-            switch("wait", "If a budget is reached at the start time, wait and start once there is budget again (until the stop time)", o.wait)
-        )),
-        btn("Cancel", "").flat().js("close"), btn("Save schedule", "check").post(format!("/do/schedules/save/{id}"))
-    ))
+            badge_icon("event_repeat", 40, "rgba(108,108,240,.18)", "#9d9dff"),
+            if id > 0 { "Edit schedule" } else { "New schedule" },
+            eyebrow("1 · What"),
+            select("team", "Team", &teams, &team),
+            card("task", "assignment", "A request for the lead", "The lead plans it and the team does it"),
+            card("tests", "science", "Run the team's tests", "Checks the team still works as expected"),
+            input("title", "Title", s.s("title")).ph("e.g. Check open Jira bugs"),
+            area("goal", "What should the team do each time?", s.s("goal"))
+                .ph("e.g. Look at the Jira bugs opened since the last run, find the cause of each and plan fixes."),
+            input("workdir", "Source code folder (optional)", s.s("workdir")),
+            eyebrow("2 · When"),
+            each(DAYS.iter().enumerate(), |(i, n)| h!(
+                r#"<label class="daychip" title="{}"><input type="checkbox" name="day" value="{}"{}>{}</label>"#,
+                n,
+                i,
+                Html(if days.split(',').any(|d| d == i.to_string()) { " checked" } else { "" }.into()),
+                &n[..2]
+            )),
+            btn("Weekdays", "").cls("flat small").post("/do/schedules/days/0,1,2,3,4"),
+            btn("Every day", "").cls("flat small").post("/do/schedules/days/0,1,2,3,4,5,6"),
+            input("at", "Start time", &or("at", "09:00")).a("type", "time").cls("grow"),
+            input("until", "Stop time", &or("until", "18:00")).a("type", "time").cls("grow"),
+            fold(
+                "opts",
+                !plain,
+                h!(r#"<span class="eyebrow">3 · Options (optional)</span>"#),
+                h!(
+                    r#"<div class="col g12"><div class="muted t14">Only for this schedule's requests. Leave them on Team setting to use the team's.</div><div class="row nw g12">{}{}</div>{}{}</div>"#,
+                    select(
+                        "approve",
+                        "Lead's plan",
+                        &[
+                            ("team", if auto { "Team setting (auto-approve)" } else { "Team setting (asks you)" }),
+                            ("auto", "Approve the lead's plan automatically"),
+                            ("ask", "Always ask me first"),
+                        ],
+                        &o.approve
+                    )
+                    .cls("grow"),
+                    select("model", "Lead's model for planning", &models, &o.model).cls("grow"),
+                    number("limit", "Token limit per run (0 = no limit)", o.limit, 0, 0)
+                        .a("step", "50000")
+                        .tip("When the request and its tasks pass this many tokens, they are paused"),
+                    switch("wait", "If a budget is reached at the start time, wait and start once there is budget again (until the stop time)", o.wait)
+                )
+            ),
+            btn("Cancel", "").flat().js("close"),
+            btn("Save schedule", "check").post(format!("/do/schedules/save/{id}"))
+        ),
+    )
 }
 
 pub fn dlg(p: &[&str], r: &Form) -> Res<Reply> {
@@ -127,7 +254,10 @@ pub fn dlg(p: &[&str], r: &Form) -> Res<Reply> {
         ["delete", id] => {
             let s = there("schedules", super::id(id))?;
             confirm(
-                &format!("Delete the schedule \"{}\"?", name(&s)), h!(r#"<div class="tx2 t14">Requests it already made stay.</div>"#), btn("Delete", "").cls("red").post(format!("/do/schedules/delete/{}", s.id())), "Cancel",
+                &format!("Delete the schedule \"{}\"?", name(&s)),
+                h!(r#"<div class="tx2 t14">Requests it already made stay.</div>"#),
+                btn("Delete", "").cls("red").post(format!("/do/schedules/delete/{}", s.id())),
+                "Cancel",
             )
         }
         _ => Err(NONE.into()),
@@ -143,9 +273,17 @@ fn catalog(rows: &[Row]) -> Html {
             let added = rows.iter().any(|r| if j.kind == "tests" { r.s("kind") == "tests" } else { r.s("title") == j.title });
             h!(
                 r#"<div class="panel col p16" style="min-width:0"><div class="row nw">{}<span class="b t14 trunc grow">{}</span>{}</div><div class="tx2 t13">{}</div>{}<div class="row nw">{}<span class="mono t12">{}</span></div><div class="row" style="margin-top:auto;padding-top:6px">{}<span class="sp"></span>{}</div></div>"#,
-                icon(j.icon, 20, "#9d9dff"), j.title, chip(j.group, "#232A36", "#C9CFDA"), j.about, when(!j.goal.is_empty(), || h!(r#"<div class="muted t12 clamp2" title="{}">{}</div>"#, j.goal, j.goal)),
-                icon("schedule", 15, "#8B94A3"), schedules::when(&j.row()), when(added, || chip("Added", "#123A28", "#5FE09A")),
-                btn(if added { "Add again" } else { "Add schedule" }, "add").cls(if added { "flat small" } else { "small" }).dlg(format!("/dlg/schedules/new?job={i}"))
+                icon(j.icon, 20, "#9d9dff"),
+                j.title,
+                chip(j.group, "#232A36", "#C9CFDA"),
+                j.about,
+                when(!j.goal.is_empty(), || h!(r#"<div class="muted t12 clamp2" title="{}">{}</div>"#, j.goal, j.goal)),
+                icon("schedule", 15, "#8B94A3"),
+                schedules::when(&j.row()),
+                when(added, || chip("Added", "#123A28", "#5FE09A")),
+                btn(if added { "Add again" } else { "Add schedule" }, "add")
+                    .cls(if added { "flat small" } else { "small" })
+                    .dlg(format!("/dlg/schedules/new?job={i}"))
             )
         })
     )
@@ -157,7 +295,10 @@ fn nothing() -> Html {
         icon("event_repeat", 44, "#9d9dff"),
         each(CATALOG.iter().take(2).enumerate(), |(i, j)| h!(
             r#"<div class="kindcard col g4" style="width:280px;max-width:100%" data-dialog="/dlg/schedules/new?job={}"><div class="row nw">{}<span class="b t14 trunc">{}</span></div><div class="muted t12">{}</div><div class="t12" style="color:#AAB4FF;margin-top:auto;padding-top:6px">Use this example →</div></div>"#,
-            i, icon(if j.kind == "tests" { "science" } else { "assignment" }, 18, "#9d9dff"), j.title, schedules::when(&j.row())
+            i,
+            icon(if j.kind == "tests" { "science" } else { "assignment" }, 18, "#9d9dff"),
+            j.title,
+            schedules::when(&j.row())
         )),
         btn(&format!("Browse the job catalog ({})", CATALOG.len()), "apps").flat().q("tab=catalog")
     )
@@ -187,36 +328,63 @@ fn line(s: &Row, off: bool, open: bool) -> Html {
         r#"<div class="stab-row{}"><div class="stab-grid"><div class="col g4" style="min-width:0"><div class="row nw">{}<span class="b t14 trunc">{}</span></div><div class="row">{}{}</div>{}<div class="muted t12 trunc">{}</div>{}</div>
 <div class="col" style="min-width:0"><div class="row nw g4"><span class="b mono t15" style="color:#5FE09A">{}</span>{}<span class="b mono t15" style="color:#FF8A8A">{}</span></div><div class="dayrow row nw g4">{}</div></div><div>{}</div>
 <div class="col g4" style="min-width:0"><div class="row g4">{}</div>{}{}</div><div class="row nw g4">{}{}{}<span class="sp"></span>{}</div></div>{}</div>"#,
-        if s.on("paused") { " off" } else { "" }, icon(if task { "assignment" } else { "science" }, 18, "#9d9dff"), name(s),
-        if running { chip("Running now", "#1E2560", "#AAB4FF") } else if paused { chip("Paused", "#3A3214", "#F2D06F") } else { chip("Active", "#123A28", "#5FE09A") }, chip(if task { "Task" } else { "Tests" }, "#232A36", "#C9CFDA"),
-        when(!chips.is_empty(), || h!(r#"<div class="row g4">{}</div>"#, each(&chips, |c| chip(c, "#1A2030", "#C9D0FF")))), s.s("team"),
+        if s.on("paused") { " off" } else { "" },
+        icon(if task { "assignment" } else { "science" }, 18, "#9d9dff"),
+        name(s),
+        if running {
+            chip("Running now", "#1E2560", "#AAB4FF")
+        } else if paused {
+            chip("Paused", "#3A3214", "#F2D06F")
+        } else {
+            chip("Active", "#123A28", "#5FE09A")
+        },
+        chip(if task { "Task" } else { "Tests" }, "#232A36", "#C9CFDA"),
+        when(!chips.is_empty(), || h!(r#"<div class="row g4">{}</div>"#, each(&chips, |c| chip(c, "#1A2030", "#C9D0FF")))),
+        s.s("team"),
         when(task && !s.s("goal").is_empty(), || h!(r#"<div class="tx2 t12 clamp2" title="{}">{}</div>"#, s.s("goal"), s.s("goal"))),
-        s.s("at"), icon("arrow_forward", 14, "#8B94A3"), if s.s("until").is_empty() { "—" } else { s.s("until") },
+        s.s("at"),
+        icon("arrow_forward", 14, "#8B94A3"),
+        if s.s("until").is_empty() { "—" } else { s.s("until") },
         each(DAYS.iter().enumerate(), |(k, n)| h!(r#"<span class="{}" title="{}">{}</span>"#, if on.contains(&k) { "on" } else { "" }, n, &n[..1])),
         match next {
             _ if s.f("wait_until") > 0.0 => two("Waiting for budget", "#F2D06F", format!("until {}", day(s.f("wait_until")))),
             _ if running => two("Running", "#AAB4FF", format!("stops {}", day(s.f("stop_at")))),
-            Some(n) if !paused => h!(r#"<div class="t13">{}</div><div class="b mono t14">{}</div>"#, n.format("%a %d %b").to_string(), n.format("%H:%M").to_string()),
+            Some(n) if !paused =>
+                h!(r#"<div class="t13">{}</div><div class="b mono t14">{}</div>"#, n.format("%a %d %b").to_string(), n.format("%H:%M").to_string()),
             _ => h!(r#"<span class="muted">—</span>"#),
         },
-        if counts.is_empty() { h!(r#"<span class="muted t12">No runs yet</span>"#) } else { each(&counts, |(k, n)| { let (bg, fg) = result_colors(k); chip(&format!("{n} {k}"), bg, fg) }) },
+        if counts.is_empty() {
+            h!(r#"<span class="muted t12">No runs yet</span>"#)
+        } else {
+            each(&counts, |(k, n)| {
+                let (bg, fg) = result_colors(k);
+                chip(&format!("{n} {k}"), bg, fg)
+            })
+        },
         when(!s.s("last_note").is_empty(), || h!(r#"<div class="tx2 t12 clamp2" title="{}">{}</div>"#, s.s("last_note"), s.s("last_note"))),
         when(!runs.is_empty(), || h!(
-            r#"<div class="link t12" style="color:#AAB4FF" data-q="open={}">{}</div>"#, if open { String::new() } else { id.to_string() }, if open { "Hide recent runs ▴".to_string() } else { format!("Recent runs ({}) ▾", runs.len()) }
+            r#"<div class="link t12" style="color:#AAB4FF" data-q="open={}">{}</div>"#,
+            if open { String::new() } else { id.to_string() },
+            if open { "Hide recent runs ▴".to_string() } else { format!("Recent runs ({}) ▾", runs.len()) }
         )),
         if running {
             btn("", "stop").cls("outline round small red").tip("Stop now").post(format!("/do/schedules/stop/{id}"))
         } else {
             btn("", "play_arrow").cls("outline round small").tip("Run now; it stops at the next stop time").post(format!("/do/schedules/run/{id}"))
         },
-        ibtn("edit", "Edit").cls("small").dlg(format!("/dlg/schedules/edit/{id}")), ibtn("delete_outline", "Delete").cls("small red").dlg(format!("/dlg/schedules/delete/{id}")),
+        ibtn("edit", "Edit").cls("small").dlg(format!("/dlg/schedules/edit/{id}")),
+        ibtn("delete_outline", "Delete").cls("small red").dlg(format!("/dlg/schedules/delete/{id}")),
         switch("on", "", !s.on("paused")).tip("On: runs on its days. Off: paused").change(format!("/do/schedules/on/{id}")),
         when(open && !runs.is_empty(), || h!(
             r#"<div class="col g4" style="padding:0 16px 12px 48px">{}</div>"#,
             each(&runs, |h| {
                 let (bg, fg) = result_colors(h.s("result"));
                 h!(
-                    r#"<div class="row nw"><span class="mono muted t11 no-shrink" style="width:120px">{}</span>{}<span class="tx2 t12 trunc">{}: {}</span></div>"#, stamp_at(h.f("ts"), "%a %d %b %H:%M"), chip(h.s("result"), bg, fg), h.s("why"), h.s("msg")
+                    r#"<div class="row nw"><span class="mono muted t11 no-shrink" style="width:120px">{}</span>{}<span class="tx2 t12 trunc">{}: {}</span></div>"#,
+                    stamp_at(h.f("ts"), "%a %d %b %H:%M"),
+                    chip(h.s("result"), bg, fg),
+                    h.s("why"),
+                    h.s("msg")
                 )
             })
         ))
@@ -228,38 +396,66 @@ fn body(r: &Form) -> Html {
     let catalogs = r.s("tab") == "catalog";
     let tab = |on: bool, label: String, set: &str| btn(&label, "").cls(if on { "flat stab-tab on" } else { "flat stab-tab" }).q(set);
     let tabs = h!(
-        r#"<div class="row g4" style="border-bottom:1px solid #232A36">{}{}</div>"#, tab(!catalogs, format!("Schedules · {}", rows.len()), "tab="), tab(catalogs, format!("Job catalog · {}", CATALOG.len()), "tab=catalog")
+        r#"<div class="row g4" style="border-bottom:1px solid #232A36">{}{}</div>"#,
+        tab(!catalogs, format!("Schedules · {}", rows.len()), "tab="),
+        tab(catalogs, format!("Job catalog · {}", CATALOG.len()), "tab=catalog")
     );
     if catalogs || rows.is_empty() {
         return h!(r#"<div class="col g16">{}{}</div>"#, tabs, if catalogs { catalog(&rows) } else { nothing() });
     }
-    let state = |s: &Row| if s.f("stop_at") > 0.0 { "running" } else if s.on("paused") || off { "paused" } else { "active" };
+    let state = |s: &Row| {
+        if s.f("stop_at") > 0.0 {
+            "running"
+        } else if s.on("paused") || off {
+            "paused"
+        } else {
+            "active"
+        }
+    };
     let active: Vec<&Row> = rows.iter().filter(|s| !s.on("paused") && !off).collect();
     let next = active.iter().filter_map(|s| schedules::next_run(s, now())).min();
     let week: Vec<i64> = active.iter().filter_map(|s| schedules::per_week(s)).filter(|n| *n > 0).collect();
-    let stat = |label: &str, value: String, col: &str| h!(r#"<div style="min-width:120px">{}<div class="b t20" style="color:{}">{}</div></div>"#, eyebrow(label), col, value);
+    let stat = |label: &str, value: String, col: &str| {
+        h!(r#"<div style="min-width:120px">{}<div class="b t20" style="color:{}">{}</div></div>"#, eyebrow(label), col, value)
+    };
     let filter = r.or("f", "all");
     let shown: Vec<&Row> = rows.iter().filter(|s| filter == "all" || state(s) == filter).collect();
     h!(
         r#"<div class="col g16">{}<div class="panel row" style="padding:14px 20px;gap:32px">{}{}{}{}</div>{}<div class="row">{}</div>
 <div class="x-scroll"><div class="stab" style="min-width:960px"><div class="stab-grid stab-head">{}</div>{}{}</div></div></div>"#,
-        tabs, stat("Schedules", rows.len().to_string(), "#e6e6f0"), stat("Active", if off { "Paused".into() } else { active.len().to_string() }, if off { "#FFB547" } else { "#3DD68C" }),
-        stat("Next start", next.map_or("—".into(), |n| n.format("%a %H:%M").to_string()), "#e6e6f0"), stat("Tokens a week", if week.is_empty() { "after 1st run".into() } else { format!("~{}", fmt(week.iter().sum())) }, "#e6e6f0"),
+        tabs,
+        stat("Schedules", rows.len().to_string(), "#e6e6f0"),
+        stat("Active", if off { "Paused".into() } else { active.len().to_string() }, if off { "#FFB547" } else { "#3DD68C" }),
+        stat("Next start", next.map_or("—".into(), |n| n.format("%a %H:%M").to_string()), "#e6e6f0"),
+        stat("Tokens a week", if week.is_empty() { "after 1st run".into() } else { format!("~{}", fmt(week.iter().sum())) }, "#e6e6f0"),
         when(off, || h!(r#"<div class="warn t14">Pause all is on: nothing new starts until you turn it off.</div>"#)),
         each([("all", "All"), ("running", "Running"), ("active", "Active"), ("paused", "Paused")], |(k, l)| h!(
-            r#"<span class="fchip{}" data-q="f={}">{} · {}</span>"#, if filter == k { " on" } else { "" }, k, l, if k == "all" { rows.len() } else { rows.iter().filter(|s| state(s) == k).count() }
+            r#"<span class="fchip{}" data-q="f={}">{} · {}</span>"#,
+            if filter == k { " on" } else { "" },
+            k,
+            l,
+            if k == "all" { rows.len() } else { rows.iter().filter(|s| state(s) == k).count() }
         )),
-        each(["SCHEDULE · TEAM", "WHEN", "NEXT RUN", "LAST RUN · 7 DAYS", "ACTIONS · ON"], |t| h!("<div>{}</div>", t)), when(shown.is_empty(), || h!(r#"<div class="muted p16">No schedules match this filter.</div>"#)),
+        each(["SCHEDULE · TEAM", "WHEN", "NEXT RUN", "LAST RUN · 7 DAYS", "ACTIONS · ON"], |t| h!("<div>{}</div>", t)),
+        when(shown.is_empty(), || h!(r#"<div class="muted p16">No schedules match this filter.</div>"#)),
         each(shown, |s| line(s, off, r.i("open") == s.id()))
     )
 }
 
 pub fn page(r: &Form) -> Res<Reply> {
-    page_("Schedules", "schedules", 10, h!(
-        r#"<div class="row g12"><div class="sp" style="min-width:280px"><h1 class="b t24">Schedules</h1><div class="muted">Repeat work on chosen days, inside a start and stop time. They run only while the Studio is open.</div></div>{}{}</div>{}"#,
-        switch("off", "Pause all", db::setting(schedules::PAUSE_ALL) == "1").change("/do/schedules/pauseall").tip("Nothing new starts while this is on. A run already going still stops at its stop time."),
-        btn("New schedule", "add").dlg("/dlg/schedules/new"), live("sched", body(r))
-    ))
+    page_(
+        "Schedules",
+        "schedules",
+        10,
+        h!(
+            r#"<div class="row g12"><div class="sp" style="min-width:280px"><h1 class="b t24">Schedules</h1><div class="muted">Repeat work on chosen days, inside a start and stop time. They run only while the Studio is open.</div></div>{}{}</div>{}"#,
+            switch("off", "Pause all", db::setting(schedules::PAUSE_ALL) == "1")
+                .change("/do/schedules/pauseall")
+                .tip("Nothing new starts while this is on. A run already going still stops at its stop time."),
+            btn("New schedule", "add").dlg("/dlg/schedules/new"),
+            live("sched", body(r))
+        ),
+    )
 }
 
 pub fn act(p: &[&str], r: &Form) -> Res<Do> {

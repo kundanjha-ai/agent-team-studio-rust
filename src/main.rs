@@ -21,9 +21,9 @@ mod lessons;
 mod meetings;
 mod scan;
 mod schedules;
-mod selfupdate;
 #[cfg(test)]
 mod selftest;
+mod selfupdate;
 mod skills;
 mod suggest;
 mod team;

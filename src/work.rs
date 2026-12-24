@@ -163,7 +163,8 @@ pub struct Goal<'a> {
 /// may propose hires that need your OK. Returns the ids of the new top-level tasks ([parent] while the plan waits).
 pub fn plan(team_id: i64, g: Goal) -> Vec<i64> {
     let team = get_team(team_id);
-    let roster: Vec<String> = T::agents(team.s("path")).iter().map(|a| format!("- {}: {}", db::labelled(team_id, &a.name), head(&a.description, 200))).collect();
+    let roster: Vec<String> =
+        T::agents(team.s("path")).iter().map(|a| format!("- {}: {}", db::labelled(team_id, &a.name), head(&a.description, 200))).collect();
     let project = g.kind == "project";
     let what = if project {
         "This is a PROJECT: break it into tasks, and break big tasks into subtasks (a task with subtasks is finished when its subtasks \
@@ -327,7 +328,10 @@ fn apply_plan(team_id: i64, got: &Value, origin: &str, parent: i64, workdir: &st
         if T::valid_name(&n) && !names.contains(&n) && names.contains(&src) {
             let (title, why) = (format!("Add teammate {n} (a copy of {src})?"), text(&h["why"]));
             let d = json!({"name": n, "copy_of": src, "why": why}).to_string();
-            let id = db::add_task(team_id, NewTask { title: &title, owner: "you", origin, kind: "hire", priority: "high", description: &d, parent, workdir, ..Default::default() });
+            let id = db::add_task(
+                team_id,
+                NewTask { title: &title, owner: "you", origin, kind: "hire", priority: "high", description: &d, parent, workdir, ..Default::default() },
+            );
             let reason = format!("The lead wants another teammate, {n} (same role as {src}): {why}");
             set_task(id, &[("status", "needs_you"), ("reason", head(&reason, 600))]);
             hires.insert(n, id);
@@ -338,7 +342,20 @@ fn apply_plan(team_id: i64, got: &Value, origin: &str, parent: i64, workdir: &st
     let add = |it: &Value, deps: &[i64], par: i64| -> i64 {
         let owner = owner_of(it);
         let (title, done, desc) = (title_of(it), text(&it["done_when"]), text(&it["description"]));
-        let id = db::add_task(team_id, NewTask { title: &title, owner: &owner, done_when: &done, origin, deps, description: head(&desc, 6000), parent: par, workdir, ..Default::default() });
+        let id = db::add_task(
+            team_id,
+            NewTask {
+                title: &title,
+                owner: &owner,
+                done_when: &done,
+                origin,
+                deps,
+                description: head(&desc, 6000),
+                parent: par,
+                workdir,
+                ..Default::default()
+            },
+        );
         if let Some(h) = hires.get(&owner) {
             depend(id, *h);
         } else if owner == "you" {
@@ -375,7 +392,20 @@ fn apply_plan(team_id: i64, got: &Value, origin: &str, parent: i64, workdir: &st
             // a task with subtasks: the lead checks it once they are all finished
             let (title, done, desc) = (title_of(it), text(&it["done_when"]), text(&it["description"]));
             let done = if done.is_empty() { "All subtasks finished and fit together" } else { &done };
-            let id = db::add_task(team_id, NewTask { title: &title, owner: "lead", done_when: done, origin, deps: &deps, description: head(&desc, 6000), parent, workdir, ..Default::default() });
+            let id = db::add_task(
+                team_id,
+                NewTask {
+                    title: &title,
+                    owner: "lead",
+                    done_when: done,
+                    origin,
+                    deps: &deps,
+                    description: head(&desc, 6000),
+                    parent,
+                    workdir,
+                    ..Default::default()
+                },
+            );
             let mut sids = vec![];
             for si in &subs {
                 let d = [wait_for(si, &sids), deps.clone()].concat();
@@ -898,11 +928,7 @@ fn review(id: i64) {
         return finish(id);
     }
     set_task(id, &[("status", "review")]);
-    let threads: Vec<_> = who
-        .iter()
-        .cloned()
-        .map(|(c, a)| std::thread::spawn(move || guarded(|| review_one(id, c, &a)).unwrap_or(Verdict::Unclear)))
-        .collect();
+    let threads: Vec<_> = who.iter().cloned().map(|(c, a)| std::thread::spawn(move || guarded(|| review_one(id, c, &a)).unwrap_or(Verdict::Unclear))).collect();
     let res: Vec<Verdict> = threads.into_iter().map(|h| h.join().unwrap_or(Verdict::Unclear)).collect();
     if gone(id) {
         return;
@@ -934,7 +960,11 @@ fn review(id: i64) {
     }
     if who.len() > 1 {
         let mut n: Vec<&str> = vec![];
-        who.iter().for_each(|(_, a)| if !n.contains(&a.as_str()) { n.push(a) });
+        who.iter().for_each(|(_, a)| {
+            if !n.contains(&a.as_str()) {
+                n.push(a)
+            }
+        });
         let res = if asks.is_empty() && unclear.is_empty() { "all approved".into() } else { format!("{} asked for changes", asks.len()) };
         db::log(&format!("Parallel review by {}: {res}", n.join(" + ")), id);
     }
@@ -1211,10 +1241,7 @@ pub fn hardware(id: i64, port: &str) {
 
 /// Tasks made from this one: subtasks the lead planned, and questions it sent to a teammate.
 pub fn children(id: i64, cancelled: bool) -> Vec<Row> {
-    q(
-        "SELECT * FROM tasks WHERE (parent=? OR origin=?) AND (? OR status!='cancelled') ORDER BY id",
-        (id.to_string(), format!("teammate:{id}"), cancelled),
-    )
+    q("SELECT * FROM tasks WHERE (parent=? OR origin=?) AND (? OR status!='cancelled') ORDER BY id", (id.to_string(), format!("teammate:{id}"), cancelled))
 }
 
 /// (depth, task) for everything under a task, in order.
@@ -1406,7 +1433,10 @@ pub const REMOVED: &str = ".studio_removed"; // outside .claude/agents, so Claud
 /// 'anyone', its direct chat closes. Returns where the file went.
 pub fn remove_teammate(team_id: i64, name: &str) -> Res<PathBuf> {
     let team = get_team(team_id);
-    let a = T::agents(team.s("path")).into_iter().find(|a| a.name == name && name != "lead").ok_or("Only teammates with an agent file can be removed (not the lead).")?;
+    let a = T::agents(team.s("path"))
+        .into_iter()
+        .find(|a| a.name == name && name != "lead")
+        .ok_or("Only teammates with an agent file can be removed (not the lead).")?;
     let dest = Path::new(team.s("path")).join(REMOVED).join("agents").join(format!("{}-{}", stamp("%Y%m%d-%H%M%S"), name_of(&a.file)));
     std::fs::create_dir_all(dest.parent().unwrap_or(&dest)).map_err(|e| e.to_string())?;
     std::fs::rename(&a.file, &dest).map_err(|e| e.to_string())?;

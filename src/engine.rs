@@ -29,7 +29,7 @@ pub struct Run {
     pub prompt: String,
     pub agent: String, // "" or "lead" = the team's main session
     pub allowed: Vec<String>,
-    pub plan: bool, // read-only
+    pub plan: bool,         // read-only
     pub mode: &'static str, // another permission mode, e.g. acceptEdits
     pub on_text: Option<OnText>,
     pub key: String,
@@ -37,8 +37,8 @@ pub struct Run {
     pub model: String,
     pub resume: String,
     pub plugins: Vec<PathBuf>,
-    pub dirs: Vec<String>, // extra folders the agent may read/edit, on top of the team folder
-    pub chrome: bool,      // your own Chrome, through the Claude in Chrome extension
+    pub dirs: Vec<String>,                     // extra folders the agent may read/edit, on top of the team folder
+    pub chrome: bool,                          // your own Chrome, through the Claude in Chrome extension
     pub only: Option<&'static [&'static str]>, // just these built-in tools and no connected apps, whatever the team's rules allow
 }
 
@@ -272,7 +272,13 @@ fn run_real(mut r: Run) -> Out {
     }
     let pick = [r.model.as_str(), team.as_ref().map_or("", |t| t.s("ai_model")), acct.as_ref().map_or("", |a| a.s("model"))];
     let model = pick.into_iter().find(|m| !m.is_empty()).unwrap_or("").to_string();
-    let mode = if r.plan { "plan" } else if r.mode.is_empty() { "default" } else { r.mode };
+    let mode = if r.plan {
+        "plan"
+    } else if r.mode.is_empty() {
+        "default"
+    } else {
+        r.mode
+    };
     let mut c = cmd(which("claude").unwrap_or_else(|| "claude".into()));
     c.args(["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--permission-mode", mode]);
     if !r.agent.is_empty() && r.agent != "lead" {
@@ -482,7 +488,8 @@ fn run_other(a: &Row, team: Option<&Row>, r: Run) -> Out {
         }
     };
     if kind == "gemini" {
-        let d: Value = raw.find('{').zip(raw.rfind('}')).filter(|(i, j)| i < j).and_then(|(i, j)| serde_json::from_str(&raw[i..=j]).ok()).unwrap_or(Value::Null);
+        let d: Value =
+            raw.find('{').zip(raw.rfind('}')).filter(|(i, j)| i < j).and_then(|(i, j)| serde_json::from_str(&raw[i..=j]).ok()).unwrap_or(Value::Null);
         out.text = d["response"].as_str().unwrap_or("").into();
         if !d["error"].is_null() {
             out.error = d["error"]["message"].as_str().or(d["error"].as_str()).unwrap_or("Gemini error").into();

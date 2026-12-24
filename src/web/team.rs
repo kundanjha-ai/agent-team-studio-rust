@@ -13,12 +13,18 @@ pub fn head(tid: i64, here: &str) -> Html {
         let hard = level >= auto::HARD;
         h!(
             r#"<span class="pill no-shrink" style="background:#2A1E0E;color:#FFB547" title="{}">{}{}</span>"#,
-            if hard { "The lead decides everything; nothing comes to you (Settings)" } else { "The lead approves in your place (Settings)" }, icon("verified", 14, ""),
+            if hard { "The lead decides everything; nothing comes to you (Settings)" } else { "The lead approves in your place (Settings)" },
+            icon("verified", 14, ""),
             if hard { "Hard auto-approve" } else { "Auto-approval" }
         )
     };
     let base = format!("/team/{tid}");
-    let mut tabs = vec![("Workspace", base.clone()), ("Tasks", format!("{base}/tasks")), ("Pipeline", format!("{base}/pipeline")), ("Activity", format!("{base}/activity"))];
+    let mut tabs = vec![
+        ("Workspace", base.clone()),
+        ("Tasks", format!("{base}/tasks")),
+        ("Pipeline", format!("{base}/pipeline")),
+        ("Activity", format!("{base}/activity")),
+    ];
     if db::tools(tid).contains("jira") {
         tabs.push(("Jira tickets", format!("{base}/jira")));
     }
@@ -34,8 +40,14 @@ pub fn head(tid: i64, here: &str) -> Html {
     );
     h!(
         r#"<header class="no-shrink" style="padding:16px 24px 0;background:#0F1319;border-bottom:1px solid #1E242E"><div class="row nw g8"><div class="grow">{}</div>{}</div><div class="row nw g4 x-scroll mt8">{}{}</div></header>"#,
-        live("team-head", top), agents::switch(tid),
-        each(&tabs, |(label, url)| h!(r#"<a class="btn flat tab{}" href="{}">{}</a>"#, Html(if *label == here { r#" on" aria-current="page"#.into() } else { String::new() }), url, label)),
+        live("team-head", top),
+        agents::switch(tid),
+        each(&tabs, |(label, url)| h!(
+            r#"<a class="btn flat tab{}" href="{}">{}</a>"#,
+            Html(if *label == here { r#" on" aria-current="page"#.into() } else { String::new() }),
+            url,
+            label
+        )),
         btn("Settings", "").cls("flat tab").dlg(format!("/dlg/team/{tid}/settings"))
     )
 }
@@ -56,13 +68,21 @@ pub fn lessons_list(rows: &[Row], show_req: bool) -> Html {
         };
         h!(
             r#"<div class="col g4" style="padding:8px 0;border-top:1px solid #1E242E;{}"><div class="row"><span class="tag mono" style="background:#1E242E">{}</span>{}{}</div><div class="t13">{}</div>{}<div class="row g4">{}</div></div>"#,
-            if ["done", "dismissed"].contains(&st) { "opacity:.55" } else { "" }, who, tag(word, bg, fg),
-            when(show_req, || h!(r#"<a class="t12" href="/task/{}">from #{}</a>"#, l.i("task_id"), l.i("task_id"))), l.s("rule"),
+            if ["done", "dismissed"].contains(&st) { "opacity:.55" } else { "" },
+            who,
+            tag(word, bg, fg),
+            when(show_req, || h!(r#"<a class="t12" href="/task/{}">from #{}</a>"#, l.i("task_id"), l.i("task_id"))),
+            l.s("rule"),
             when(!l.s("why").is_empty(), || small(&format!("Why: {}", l.s("why")))),
             match st {
                 "new" => h!(
-                    "{}{}{}", b("Apply", "apply").tip(&format!("Add this rule to {}; the old file is kept", if who == "team" { "the team's CLAUDE.md".into() } else { format!("{who}'s agent file") })),
-                    b("Mark done", "done").flat().tip("You handled it yourself"), b("Dismiss", "dismissed").cls("flat dim")
+                    "{}{}{}",
+                    b("Apply", "apply").tip(&format!(
+                        "Add this rule to {}; the old file is kept",
+                        if who == "team" { "the team's CLAUDE.md".into() } else { format!("{who}'s agent file") }
+                    )),
+                    b("Mark done", "done").flat().tip("You handled it yourself"),
+                    b("Dismiss", "dismissed").cls("flat dim")
                 ),
                 "applied" => b("Undo", "undo").flat().into_html(),
                 _ => b("Bring back", "new").cls("flat dim").into_html(),
@@ -77,20 +97,33 @@ pub fn run_review(x: &Row) -> Html {
     let title = |b: Html| h!(r#"<div class="row">{}<span class="b sp">Run review</span>{}</div>"#, icon("rate_review", 20, "#B8C0CC"), b);
     let inner = if rv.is_empty() {
         h!(
-            "{}{}", title(btn("Review this run", "auto_awesome").cls("outline small").post(format!("/do/team/0/review/{}", x.id())).tip("One small call with the cheap hint model (Studio settings)").into_html()),
-            small("How did this run go? A short review finds what went wrong or was slow and suggests rules for the team. Nothing changes until you press Apply on a lesson.")
+            "{}{}",
+            title(
+                btn("Review this run", "auto_awesome")
+                    .cls("outline small")
+                    .post(format!("/do/team/0/review/{}", x.id()))
+                    .tip("One small call with the cheap hint model (Studio settings)")
+                    .into_html()
+            ),
+            small(
+                "How did this run go? A short review finds what went wrong or was slow and suggests rules for the team. Nothing changes until you press Apply on a lesson."
+            )
         )
     } else if rv == lessons::PENDING {
         h!("{}{}", title(Html::default()), dots("Writing the review…"))
     } else {
         let v: Value = serde_json::from_str(rv).unwrap_or(Value::Null);
         h!(
-            "{}{}{}{}", title(Html::default()),
+            "{}{}{}{}",
+            title(Html::default()),
             each([("Went well", "well", "#3DD68C"), ("Problems", "problems", "#FFB547")], |(t, k, c)| {
                 let lines = work::texts(&v[k]);
-                when(!lines.is_empty(), || h!(r#"<div class="eyebrow" style="color:{}">{}</div>{}"#, c, t, each(&lines, |l| h!(r#"<div class="tx2 t13">• {}</div>"#, l))))
+                when(!lines.is_empty(), || {
+                    h!(r#"<div class="eyebrow" style="color:{}">{}</div>{}"#, c, t, each(&lines, |l| h!(r#"<div class="tx2 t13">• {}</div>"#, l)))
+                })
             }),
-            eyebrow("Suggested lessons"), lessons_list(&lessons::of_task(x.id()), false)
+            eyebrow("Suggested lessons"),
+            lessons_list(&lessons::of_task(x.id()), false)
         )
     };
     h!(r#"<div class="panel col p16">{}</div>"#, inner)
@@ -101,12 +134,22 @@ fn usage(tid: i64, r: &Form) -> Res<Reply> {
     let since = if days > 0 { now() - days as f64 * 86400.0 } else { 0.0 };
     let w = "FROM usage WHERE team_id=? AND ts>=?";
     let tot = db::one(&format!("SELECT COALESCE(SUM(tokens),0) t, COALESCE(SUM(cached),0) c, COALESCE(SUM(cost),0) d {w}"), (tid, since)).unwrap_or_default();
-    let stat = |label: &str, val: String, tip: &str| h!(r#"<div class="stat grow" style="gap:4px" title="{}"><div class="muted t12">{}</div><div class="b t20">{}</div></div>"#, tip, label, val);
+    let stat = |label: &str, val: String, tip: &str| {
+        h!(r#"<div class="stat grow" style="gap:4px" title="{}"><div class="muted t12">{}</div><div class="b t20">{}</div></div>"#, tip, label, val)
+    };
     let table = |title: &str, first: &str, rows: Vec<(String, i64, Option<i64>, f64)>| {
         h!(
             r#"<div class="eyebrow mt8">{}</div><table><thead><tr><th>{}</th><th class="n">Counted</th>{}<th class="n">API $</th></tr></thead><tbody>{}</tbody></table>"#,
-            title, first, when(rows.iter().any(|r| r.2.is_some()), || h!(r#"<th class="n">Cached</th>"#)),
-            each(&rows, |(k, t, c, d)| h!(r#"<tr><td class="any">{}</td><td class="n">{}</td>{}<td class="n">{}</td></tr>"#, k, fmt(*t), each(c, |c| h!(r#"<td class="n">{}</td>"#, fmt(*c))), format!("{d:.2}")))
+            title,
+            first,
+            when(rows.iter().any(|r| r.2.is_some()), || h!(r#"<th class="n">Cached</th>"#)),
+            each(&rows, |(k, t, c, d)| h!(
+                r#"<tr><td class="any">{}</td><td class="n">{}</td>{}<td class="n">{}</td></tr>"#,
+                k,
+                fmt(*t),
+                each(c, |c| h!(r#"<td class="n">{}</td>"#, fmt(*c))),
+                format!("{d:.2}")
+            ))
         )
     };
     let by = |title: &str, key: &str| {
@@ -117,22 +160,35 @@ fn usage(tid: i64, r: &Form) -> Res<Reply> {
     let tasks = db::q("SELECT * FROM tasks WHERE id IN (SELECT task_id FROM usage WHERE team_id=? AND ts>=?)", (tid, since));
     let roots: std::collections::BTreeMap<i64, String> = tasks.iter().map(clone::root).map(|t| (t.id(), t.s("title").to_string())).collect();
     // ponytail: one query per request; fine for hundreds
-    let mut costly: Vec<_> = roots.iter().map(|(i, t)| (work::spent(*i), format!("#{i} {}", crate::util::head(t, 60)))).map(|((tk, usd), k)| (k, tk, None, usd)).collect();
+    let mut costly: Vec<_> =
+        roots.iter().map(|(i, t)| (work::spent(*i), format!("#{i} {}", crate::util::head(t, 60)))).map(|((tk, usd), k)| (k, tk, None, usd)).collect();
     costly.sort_by_key(|r| -r.1);
     costly.truncate(8);
     let budget = db::get_team(tid).i("budget_tokens");
-    dialog(580, 0, h!(
-        r#"{}<div>{}</div>{}<div class="t14 foot row" title="Cached reads are never counted toward the budget">Team total: {}{}</div>"#,
-        head_row("Token use"), seg("days", &[("7", "7 days"), ("30", "30 days"), ("0", "All time")], &days.to_string()),
-        live("usage", h!(
-            r#"<div class="row nw g12 stretch">{}{}{}</div>{}{}{}{}"#,
-            stat("Counted tokens", fmt(tot.i("t")), "New input + output: what budgets count"), stat("Cached reads", fmt(tot.i("c")), "Re-read from Claude's cache: cheap, not counted in budgets"),
-            stat("API-price estimate", format!("${:.2}", tot.f("d")), "What the same use would cost on the API"),
-            by("By phase", "COALESCE(NULLIF(phase,''),'other')"), by("By model", "COALESCE(NULLIF(model,''),'(not recorded)')"), by("By agent", "COALESCE(agent,'lead')"),
-            when(!costly.is_empty(), || table("Costliest requests (all time)", "Request", costly))
-        )),
-        fmt(db::team_tokens(tid)), if budget > 0 { format!(" of {}", fmt(budget)) } else { String::new() }
-    ))
+    dialog(
+        580,
+        0,
+        h!(
+            r#"{}<div>{}</div>{}<div class="t14 foot row" title="Cached reads are never counted toward the budget">Team total: {}{}</div>"#,
+            head_row("Token use"),
+            seg("days", &[("7", "7 days"), ("30", "30 days"), ("0", "All time")], &days.to_string()),
+            live(
+                "usage",
+                h!(
+                    r#"<div class="row nw g12 stretch">{}{}{}</div>{}{}{}{}"#,
+                    stat("Counted tokens", fmt(tot.i("t")), "New input + output: what budgets count"),
+                    stat("Cached reads", fmt(tot.i("c")), "Re-read from Claude's cache: cheap, not counted in budgets"),
+                    stat("API-price estimate", format!("${:.2}", tot.f("d")), "What the same use would cost on the API"),
+                    by("By phase", "COALESCE(NULLIF(phase,''),'other')"),
+                    by("By model", "COALESCE(NULLIF(model,''),'(not recorded)')"),
+                    by("By agent", "COALESCE(agent,'lead')"),
+                    when(!costly.is_empty(), || table("Costliest requests (all time)", "Request", costly))
+                )
+            ),
+            fmt(db::team_tokens(tid)),
+            if budget > 0 { format!(" of {}", fmt(budget)) } else { String::new() }
+        ),
+    )
 }
 
 fn settings(tid: i64) -> Res<Reply> {
@@ -140,8 +196,11 @@ fn settings(tid: i64) -> Res<Reply> {
     let tools = db::tools(tid);
     let levels: Vec<(String, &str)> = auto::LEVELS.iter().map(|(k, l)| (k.to_string(), *l)).collect();
     let flow = if t.s("review_flow").is_empty() { "agents" } else { t.s("review_flow") };
-    dialog(560, 0, h!(
-        r#"<h2>Team settings</h2>{}{}{}{}{}{}{}
+    dialog(
+        560,
+        0,
+        h!(
+            r#"<h2>Team settings</h2>{}{}{}{}{}{}{}
 {}<div class="tx2 t14">Who gives the final OK after the reviewer:</div>{}
 {}{}{}
 {}{}{}
@@ -149,24 +208,52 @@ fn settings(tid: i64) -> Res<Reply> {
 {}{}{}
 {}{}{}
 {}<div class="row foot">{}{}<span class="sp"></span>{}{}</div>"#,
-        eyebrow("General"), group_picker(t.i("group_id")), switch("hidden", "Hide this team from the sidebar and Home", t.on("hidden")), small("A hidden team still works. Find it under All teams."),
-        select("lead_model", "Lead's model", &[("", "Your default model"), ("opus", "Opus (best, costliest)"), ("sonnet", "Sonnet (balanced)"), ("haiku", "Haiku (cheapest)")], t.s("lead_model")),
-        number("budget", "Token budget for this team (0 = no limit)", t.i("budget_tokens"), 0, 0), small("When the team has used this many tokens in total, it pauses."),
-        eyebrow("Approvals"), radios("flow", &work::REVIEW_FLOWS, flow),
-        eyebrow("What the team should always know"), area("facts", "Team facts", &db::facts(tid)).ph("- Board is not connected right now\n- No external LED on GPIO2"),
-        small("Your replies about the board, ports or wiring are added here automatically. Edit or delete a line when it changes, e.g. when you connect the board."),
-        eyebrow("Tools this team uses"), each(db::TOOLS, |(k, l)| h!("<div>{}</div>", switch("tools", l, tools.contains(k)).value(k))),
-        small("Jira: the Jira tickets tab and Jira keys on tasks. Git: agents may use git in the project folder (never push without asking). Chrome: agents use your own signed-in Chrome through the Claude in Chrome extension (they never type passwords). Off: hidden, and agents are told not to use it."),
-        eyebrow("Approval level"), select("auto", "", &levels, &t.i("auto_approve").min(auto::HARD).to_string()).a("aria-label", "Approval level"),
-        small("Auto-approve: the lead answers questions, allows permissions the task needs, decides on extra teammates and gives the final OK. Each task gets at most 3 lead decisions, then it comes to you. Hard auto-approve: the lead decides everything, with no limit of 3; it approves plans, skips hardware tests (no board known) and never sends anything to Needs you (a task still going after 8 decisions is closed). Never allowed at any level: deleting files, git push/force, anything with passwords or tokens, sudo/system changes; at Hard these are refused and the agent finds another way. Trusting a folder always stays with you. Uses some extra tokens per decision."),
-        eyebrow("Parallel review"), switch("parallel", "Reviewer, tester and security check review at the same time", t.on("parallel_review")),
-        small("Each finished task gets three reviews at once instead of one: the reviewer, a tester and a security check (a teammate named for it, else the reviewer agent with that brief). Catches more, but uses about 2-3x the review tokens. Off by default."),
-        eyebrow("Run review"), switch("review", "Review every finished request", t.f("run_review") > 0.0),
-        small("When a request is done, a cheap model reviews how it went and suggests lessons for the agents. You apply each one yourself. About one small call per request; off means you can still press Review this run."),
-        when(team_tests::status(tid).0 != "passed", || check("sure", SURE, false).into_html()),
-        btn("Save", "").post(format!("/do/team/{tid}/save")), btn("Cancel", "").flat().js("close"), btn("Token use", "data_usage").cls("flat grey").dlg(format!("/dlg/team/{tid}/usage")),
-        btn("Remove team from Studio", "delete_outline").cls("flat red").dlg(format!("/dlg/team/{tid}/remove"))
-    ))
+            eyebrow("General"),
+            group_picker(t.i("group_id")),
+            switch("hidden", "Hide this team from the sidebar and Home", t.on("hidden")),
+            small("A hidden team still works. Find it under All teams."),
+            select(
+                "lead_model",
+                "Lead's model",
+                &[("", "Your default model"), ("opus", "Opus (best, costliest)"), ("sonnet", "Sonnet (balanced)"), ("haiku", "Haiku (cheapest)")],
+                t.s("lead_model")
+            ),
+            number("budget", "Token budget for this team (0 = no limit)", t.i("budget_tokens"), 0, 0),
+            small("When the team has used this many tokens in total, it pauses."),
+            eyebrow("Approvals"),
+            radios("flow", &work::REVIEW_FLOWS, flow),
+            eyebrow("What the team should always know"),
+            area("facts", "Team facts", &db::facts(tid)).ph("- Board is not connected right now\n- No external LED on GPIO2"),
+            small(
+                "Your replies about the board, ports or wiring are added here automatically. Edit or delete a line when it changes, e.g. when you connect the board."
+            ),
+            eyebrow("Tools this team uses"),
+            each(db::TOOLS, |(k, l)| h!("<div>{}</div>", switch("tools", l, tools.contains(k)).value(k))),
+            small(
+                "Jira: the Jira tickets tab and Jira keys on tasks. Git: agents may use git in the project folder (never push without asking). Chrome: agents use your own signed-in Chrome through the Claude in Chrome extension (they never type passwords). Off: hidden, and agents are told not to use it."
+            ),
+            eyebrow("Approval level"),
+            select("auto", "", &levels, &t.i("auto_approve").min(auto::HARD).to_string()).a("aria-label", "Approval level"),
+            small(
+                "Auto-approve: the lead answers questions, allows permissions the task needs, decides on extra teammates and gives the final OK. Each task gets at most 3 lead decisions, then it comes to you. Hard auto-approve: the lead decides everything, with no limit of 3; it approves plans, skips hardware tests (no board known) and never sends anything to Needs you (a task still going after 8 decisions is closed). Never allowed at any level: deleting files, git push/force, anything with passwords or tokens, sudo/system changes; at Hard these are refused and the agent finds another way. Trusting a folder always stays with you. Uses some extra tokens per decision."
+            ),
+            eyebrow("Parallel review"),
+            switch("parallel", "Reviewer, tester and security check review at the same time", t.on("parallel_review")),
+            small(
+                "Each finished task gets three reviews at once instead of one: the reviewer, a tester and a security check (a teammate named for it, else the reviewer agent with that brief). Catches more, but uses about 2-3x the review tokens. Off by default."
+            ),
+            eyebrow("Run review"),
+            switch("review", "Review every finished request", t.f("run_review") > 0.0),
+            small(
+                "When a request is done, a cheap model reviews how it went and suggests lessons for the agents. You apply each one yourself. About one small call per request; off means you can still press Review this run."
+            ),
+            when(team_tests::status(tid).0 != "passed", || check("sure", SURE, false).into_html()),
+            btn("Save", "").post(format!("/do/team/{tid}/save")),
+            btn("Cancel", "").flat().js("close"),
+            btn("Token use", "data_usage").cls("flat grey").dlg(format!("/dlg/team/{tid}/usage")),
+            btn("Remove team from Studio", "delete_outline").cls("flat red").dlg(format!("/dlg/team/{tid}/remove"))
+        ),
+    )
 }
 
 fn member(tid: i64, name: &str) -> Res<Reply> {
@@ -178,22 +265,47 @@ fn member(tid: i64, name: &str) -> Res<Reply> {
         T::agents(t.s("path")).into_iter().find(|a| a.name == name).ok_or("That teammate is no longer here.")?
     };
     let lead = name == "lead";
-    let st = db::one("SELECT COUNT(*) n, COALESCE(SUM(status IN ('done','approved')),0) d FROM tasks WHERE team_id=? AND owner=?", (tid, name)).unwrap_or_default();
+    let st =
+        db::one("SELECT COUNT(*) n, COALESCE(SUM(status IN ('done','approved')),0) d FROM tasks WHERE team_id=? AND owner=?", (tid, name)).unwrap_or_default();
     let tok = db::num("SELECT COALESCE(SUM(tokens),0) FROM usage WHERE team_id=? AND agent=?", (tid, name));
     let have = if lead { vec![] } else { skills::of_agent(&a.file) };
     let who = quote(name, "");
-    dialog(660, 0, h!(
-        r#"<div class="row nw g12">{}<div class="col g0"><h2>{}</h2><div class="tx2 t14">Designation: {}</div><div class="muted t12">{}</div></div></div>
+    dialog(
+        660,
+        0,
+        h!(
+            r#"<div class="row nw g12">{}<div class="col g0"><h2>{}</h2><div class="tx2 t14">Designation: {}</div><div class="muted t12">{}</div></div></div>
 <div class="row low">{}{}</div><div class="row g24">{}</div>{}{}<div class="row">{}{}{}<span class="sp"></span>{}</div>"#,
-        icon(if lead { "star" } else { "smart_toy" }, 32, "#6E7BFF"), db::display(tid, name), name, crate::util::head(&a.description, 200),
-        input("nick", "Name", db::nicks(tid).get(name).map_or("", String::as_str)).ph("Give a name, e.g. Asha").sty("width:260px"), btn("Save name", "").flat().post(format!("/do/team/{tid}/nick?agent={who}")),
-        each([("Tasks", fmt(st.i("n"))), ("Completed", fmt(st.i("d"))), ("Tokens", fmt(tok)), ("Model", a.model.clone())], |(k, v)| h!(r#"<div class="center"><div class="t18 b">{}</div><div class="muted t12">{}</div></div>"#, v, k)),
-        when(!lead, || h!(r#"<div><div class="b">Skills</div><div class="t14">{}</div></div>"#, if have.is_empty() { "None yet".into() } else { have.join(", ") })),
-        when(!lead, || h!(r#"<div class="row low">{}{}</div>"#, input("task", "Assign a task", "").sty("width:320px"), btn("Assign", "").flat().post(format!("/do/team/{tid}/assign?agent={who}")))),
-        btn("Send message", "chat").post(format!("/do/team/{tid}/message?agent={who}")),
-        when(!lead, || h!("{}{}", sk::button(tid, name, "Check security"), btn("Skills & settings", "extension").flat().go(format!("/team/{tid}/members?a={who}")))),
-        btn("Close", "").flat().js("close"), when(!lead, || btn("Remove teammate", "person_remove").cls("flat red").dlg(format!("/dlg/team/{tid}/unmember?agent={who}")).into_html())
-    ))
+            icon(if lead { "star" } else { "smart_toy" }, 32, "#6E7BFF"),
+            db::display(tid, name),
+            name,
+            crate::util::head(&a.description, 200),
+            input("nick", "Name", db::nicks(tid).get(name).map_or("", String::as_str)).ph("Give a name, e.g. Asha").sty("width:260px"),
+            btn("Save name", "").flat().post(format!("/do/team/{tid}/nick?agent={who}")),
+            each([("Tasks", fmt(st.i("n"))), ("Completed", fmt(st.i("d"))), ("Tokens", fmt(tok)), ("Model", a.model.clone())], |(k, v)| h!(
+                r#"<div class="center"><div class="t18 b">{}</div><div class="muted t12">{}</div></div>"#,
+                v,
+                k
+            )),
+            when(!lead, || h!(
+                r#"<div><div class="b">Skills</div><div class="t14">{}</div></div>"#,
+                if have.is_empty() { "None yet".into() } else { have.join(", ") }
+            )),
+            when(!lead, || h!(
+                r#"<div class="row low">{}{}</div>"#,
+                input("task", "Assign a task", "").sty("width:320px"),
+                btn("Assign", "").flat().post(format!("/do/team/{tid}/assign?agent={who}"))
+            )),
+            btn("Send message", "chat").post(format!("/do/team/{tid}/message?agent={who}")),
+            when(!lead, || h!(
+                "{}{}",
+                sk::button(tid, name, "Check security"),
+                btn("Skills & settings", "extension").flat().go(format!("/team/{tid}/members?a={who}"))
+            )),
+            btn("Close", "").flat().js("close"),
+            when(!lead, || btn("Remove teammate", "person_remove").cls("flat red").dlg(format!("/dlg/team/{tid}/unmember?agent={who}")).into_html())
+        ),
+    )
 }
 
 pub fn dlg(p: &[&str], r: &Form) -> Res<Reply> {
@@ -208,17 +320,22 @@ pub fn dlg(p: &[&str], r: &Form) -> Res<Reply> {
             let n = db::num("SELECT COUNT(*) FROM tasks WHERE team_id=? AND status IN ('running','review')", [tid]);
             confirm(
                 "Stop all work now?",
-                small(&format!("The team is paused and {n} working task(s) are stopped at once, with the tasks made from them, and any test run. They stay in To do as paused: press Resume on a task to go on (its agent starts that task again; commits already made stay).")),
-                btn("Stop all now", "front_hand").cls("red").post(format!("/do/team/{tid}/stop")), "Keep working",
+                small(&format!(
+                    "The team is paused and {n} working task(s) are stopped at once, with the tasks made from them, and any test run. They stay in To do as paused: press Resume on a task to go on (its agent starts that task again; commits already made stay)."
+                )),
+                btn("Stop all now", "front_hand").cls("red").post(format!("/do/team/{tid}/stop")),
+                "Keep working",
             )
         }
         "remove" => confirm(
             &format!("Remove {} from the Studio?", t.s("name")),
             h!(
                 r#"<div class="tx2 t14 any">Its tasks, chats, meetings and history in the Studio are deleted, and anything running is stopped. The team folder stays on disk ({}), so Open existing team brings the team back, without the old tasks.</div>{}"#,
-                t.s("path"), input("name", &format!("Type {} to confirm", t.s("name")), "").a("autocomplete", "off")
+                t.s("path"),
+                input("name", &format!("Type {} to confirm", t.s("name")), "").a("autocomplete", "off")
             ),
-            btn("Remove team", "delete_outline").cls("red").post(format!("/do/team/{tid}/remove")), "Cancel",
+            btn("Remove team", "delete_outline").cls("red").post(format!("/do/team/{tid}/remove")),
+            "Cancel",
         ),
         "unmember" => {
             let a = r.s("agent");
@@ -227,9 +344,11 @@ pub fn dlg(p: &[&str], r: &Form) -> Res<Reply> {
                 &format!("Remove {} from the team?", db::display(tid, a)),
                 h!(
                     r#"<div class="tx2 t14">Its agent file moves to {}/agents in the team folder (nothing is deleted: move it back to .claude/agents to restore). Its {} open task(s) go back to 'anyone' for the lead to reassign, and its direct chat is closed.</div>"#,
-                    work::REMOVED, n
+                    work::REMOVED,
+                    n
                 ),
-                btn("Remove teammate", "person_remove").cls("red").post(format!("/do/team/{tid}/unmember?agent={}", quote(a, ""))), "Cancel",
+                btn("Remove teammate", "person_remove").cls("red").post(format!("/do/team/{tid}/unmember?agent={}", quote(a, ""))),
+                "Cancel",
             )
         }
         _ => Err(NONE.into()),
@@ -247,7 +366,13 @@ fn save(t: &Row, r: &Form) -> Res<Do> {
     if !work::REVIEW_FLOWS.iter().any(|(k, _)| *k == r.s("flow")) {
         return Err("Choose who gives the final OK.".into());
     }
-    let since = if !r.on("review") { 0.0 } else if t.f("run_review") > 0.0 { t.f("run_review") } else { now() }; // only requests finished after it was turned on
+    let since = if !r.on("review") {
+        0.0
+    } else if t.f("run_review") > 0.0 {
+        t.f("run_review")
+    } else {
+        now()
+    }; // only requests finished after it was turned on
     db::ex(
         "UPDATE teams SET group_id=?, lead_model=?, review_flow=?, budget_tokens=?, auto_approve=?, hidden=?, parallel_review=?, run_review=? WHERE id=?",
         (db::group_id(r.s("group")), r.s("lead_model"), r.s("flow"), r.i("budget").max(0), level, r.on("hidden"), r.on("parallel"), since, tid),
@@ -311,7 +436,8 @@ pub fn act(p: &[&str], r: &Form) -> Res<Do> {
             d.ok(&format!("Task added for {}", db::display(tid, agent))).clear(&["task"])
         }
         ["message"] => {
-            let chat = db::one("SELECT id FROM chats WHERE team_id=? AND kind='direct' AND name=?", (tid, agent)).map_or_else(|| chats::create(tid, agent, &[agent.to_string()], "direct"), |c| c.id());
+            let chat = db::one("SELECT id FROM chats WHERE team_id=? AND kind='direct' AND name=?", (tid, agent))
+                .map_or_else(|| chats::create(tid, agent, &[agent.to_string()], "direct"), |c| c.id());
             d.close().root("chatpanel", format!("/part/chat/{tid}/{chat}"))
         }
         _ => return Err(NONE.into()),

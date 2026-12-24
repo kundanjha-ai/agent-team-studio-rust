@@ -224,7 +224,10 @@ pub fn run(s: &Row, why: &str) -> String {
                 ex("UPDATE schedules SET started=1 WHERE id=?", [s.id()]);
             }
             let title = format!("{} ({})", s.s("title"), stamp("%d %b"));
-            let id = work::start_planning(tid, NewTask { title: &title, description: s.s("goal"), origin: &origin(s), workdir: s.s("workdir"), ..Default::default() });
+            let id = work::start_planning(
+                tid,
+                NewTask { title: &title, description: s.s("goal"), origin: &origin(s), workdir: s.s("workdir"), ..Default::default() },
+            );
             ("started", format!("Request #{id} made.{}", if team.on("running") { "" } else { " Team started." }))
         }
     };

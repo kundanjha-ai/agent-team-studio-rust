@@ -290,7 +290,7 @@ fn say(folder: &str, args: &[&str]) -> String {
 pub struct State {
     pub top: String,
     pub current: String,
-    pub branches: Vec<String>, // newest first
+    pub branches: Vec<String>,     // newest first
     pub last: Option<[String; 3]>, // who, when, what
     pub changed: usize,
     pub url: String,
@@ -437,7 +437,11 @@ pub fn root(t: &Row) -> Row {
 
 /// Commits keep the person's Git name; only a PC with none set gets a Studio name.
 fn who(folder: &str) -> &'static [&'static str] {
-    if see(folder, &["config", "user.email"]).is_some_and(|e| !e.is_empty()) { &[] } else { &["-c", "user.name=Agent Team Studio", "-c", "user.email=studio@localhost"] }
+    if see(folder, &["config", "user.email"]).is_some_and(|e| !e.is_empty()) {
+        &[]
+    } else {
+        &["-c", "user.name=Agent Team Studio", "-c", "user.email=studio@localhost"]
+    }
 }
 
 /// (folder agents use for task t, its branch). In a Git project that is the request's own copy on studio/task-<request
@@ -542,7 +546,13 @@ pub fn changes(rid: i64) -> Option<Changes> {
         .lines()
         .filter_map(|x| x.split('\x1f').map(str::to_string).collect::<Vec<_>>().try_into().ok())
         .collect();
-    let range = if !base.is_empty() { vec![format!("{base}...{br}")] } else if commits.is_empty() { vec![] } else { vec![format!("{br}~{}", commits.len()), br.into()] };
+    let range = if !base.is_empty() {
+        vec![format!("{base}...{br}")]
+    } else if commits.is_empty() {
+        vec![]
+    } else {
+        vec![format!("{br}~{}", commits.len()), br.into()]
+    };
     let range: Vec<&str> = range.iter().map(String::as_str).collect();
     let diff = |more: &[&str]| if range.is_empty() { String::new() } else { say(wt, &[&["diff"], more, &range[..]].concat()) };
     Some(Changes {

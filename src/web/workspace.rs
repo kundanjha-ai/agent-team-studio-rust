@@ -14,8 +14,14 @@ fn strip(tid: i64, path: &str) -> Html {
             let (shown, on) = (db::display(tid, &n), busy.iter().any(|b| b.0 == n));
             h!(
                 r#"<div class="agent" data-dialog="/dlg/team/{}/member?agent={}">{}<div class="col g0 grow"><div class="sb t13 trunc">{}</div>{}<div class="muted t12 trunc">{} · {} open</div></div>{}</div>"#,
-                tid, quote(&n, ""), avatar(&n, 34, if on { "#3DD68C" } else { "#5B6473" }, &shown), shown, when(shown != n, || h!(r#"<div class="tx2 t11 trunc">{}</div>"#, n)), if on { "Working" } else { "Idle" },
-                open.iter().find(|o| o.0 == n).map_or(0, |o| o.1), when(n != "lead", || skills::button(tid, &n, ""))
+                tid,
+                quote(&n, ""),
+                avatar(&n, 34, if on { "#3DD68C" } else { "#5B6473" }, &shown),
+                shown,
+                when(shown != n, || h!(r#"<div class="tx2 t11 trunc">{}</div>"#, n)),
+                if on { "Working" } else { "Idle" },
+                open.iter().find(|o| o.0 == n).map_or(0, |o| o.1),
+                when(n != "lead", || skills::button(tid, &n, ""))
             )
         })
     )
@@ -54,29 +60,48 @@ fn found(tid: i64, r: &Form, status: &str) -> Vec<Row> {
 
 fn board(t: &Row, r: &Form) -> Html {
     let (tid, only) = (t.id(), r.s("status"));
-    let back = when(!only.is_empty(), || h!("<div>{}</div>", btn(&format!("Showing: {} only. Show all", plain(only)), "close").cls("flat small amber").q("status=&view=")));
+    let back = when(!only.is_empty(), || {
+        h!("<div>{}</div>", btn(&format!("Showing: {} only. Show all", plain(only)), "close").cls("flat small amber").q("status=&view="))
+    });
     if r.s("view") == "list" {
         let heads = ["#", "Task", "Owner", "Status", "Priority", "Due", "Labels", "Jira"];
         return h!(
-            r#"{}<div class="panel fill scroll" data-keep="list"><table><thead><tr>{}</tr></thead><tbody>{}</tbody></table></div>"#, back, each(heads, |x| h!(r#"<th data-js="sort">{}</th>"#, x)),
+            r#"{}<div class="panel fill scroll" data-keep="list"><table><thead><tr>{}</tr></thead><tbody>{}</tbody></table></div>"#,
+            back,
+            each(heads, |x| h!(r#"<th data-js="sort">{}</th>"#, x)),
             each(found(tid, r, only), |x| {
                 let who = db::display(tid, x.s("owner"));
                 h!(
                     r#"<tr data-go="/task/{}"><td>{}</td><td class="any">{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>"#,
-                    x.id(), x.id(), x.s("title"), if who.is_empty() { "anyone" } else { &who }, plain(x.s("status")), x.s("priority"), x.s("due"), x.s("labels"), x.s("jira_key")
+                    x.id(),
+                    x.id(),
+                    x.s("title"),
+                    if who.is_empty() { "anyone" } else { &who },
+                    plain(x.s("status")),
+                    x.s("priority"),
+                    x.s("due"),
+                    x.s("labels"),
+                    x.s("jira_key")
                 )
             })
         );
     }
     h!(
-        r#"{}<div class="cols fill" data-keep="board">{}</div>"#, back,
+        r#"{}<div class="cols fill" data-keep="board">{}</div>"#,
+        back,
         each(COLS, |(st, label)| {
             let rows = if only.is_empty() || only == st { found(tid, r, st) } else { vec![] };
             h!(
                 r#"<div class="kcol"><div class="row nw" style="padding:8px 12px">{}<span class="t12 b" style="letter-spacing:.06em">{}</span><span class="pill" style="height:20px;padding:0 7px;background:#1E242E;color:#B8C0CC;font-size:11px">{}</span>{}</div>
 <div class="fill scroll" data-keep="col-{}"><div class="col" style="gap:10px;padding:2px 12px 12px">{}{}</div></div></div>"#,
-                dot(color(st)), label.to_uppercase(), rows.len(), when(st == "todo", || ibtn("add", "Add task").cls("small ml").dlg(format!("/dlg/task/new?team={tid}")).into_html()), st,
-                when(rows.is_empty(), || h!(r#"<div class="muted t12 center" style="padding:24px 12px;border:1px dashed #2A3240;border-radius:10px">No tasks yet</div>"#)),
+                dot(color(st)),
+                label.to_uppercase(),
+                rows.len(),
+                when(st == "todo", || ibtn("add", "Add task").cls("small ml").dlg(format!("/dlg/task/new?team={tid}")).into_html()),
+                st,
+                when(rows.is_empty(), || h!(
+                    r#"<div class="muted t12 center" style="padding:24px 12px;border:1px dashed #2A3240;border-radius:10px">No tasks yet</div>"#
+                )),
                 each(rows.iter().take(60), |x| tasks::card(tid, x, t.s("review_flow")))
             )
         })
@@ -91,18 +116,44 @@ pub fn page(tid: i64, r: &Form) -> Res<Reply> {
     prios.extend(same(db::PRIORITIES));
     // its own form: the filter boxes are not part of the search
     let filter = h!(
-        r#"<div class="col p8" style="width:250px" data-form>{}{}{}</div>"#, select("owner", "Owner", &owners, r.s("owner")).q("owner"), select("prio", "Priority", &prios, r.s("prio")).q("prio"),
-        select("sort", "Sort", &[("newest", "Newest first"), ("oldest", "Oldest first"), ("priority", "Priority"), ("due", "Due date")], r.or("sort", "newest")).q("sort")
+        r#"<div class="col p8" style="width:250px" data-form>{}{}{}</div>"#,
+        select("owner", "Owner", &owners, r.s("owner")).q("owner"),
+        select("prio", "Priority", &prios, r.s("prio")).q("prio"),
+        select(
+            "sort",
+            "Sort",
+            &[("newest", "Newest first"), ("oldest", "Oldest first"), ("priority", "Priority"), ("due", "Due date")],
+            r.or("sort", "newest")
+        )
+        .q("sort")
     );
-    full(t.s("name"), &format!("team{tid}"), 3, h!(
-        r#"{}{}{}<div class="row nw stretch fill g16" style="padding:16px 24px">{}<div class="chat-resize no-shrink" title="Drag to resize the chat"></div>
+    full(
+        t.s("name"),
+        &format!("team{tid}"),
+        3,
+        h!(
+            r#"{}{}{}<div class="row nw stretch fill g16" style="padding:16px 24px">{}<div class="chat-resize no-shrink" title="Drag to resize the chat"></div>
 <div class="col grow g12" style="min-height:0"><div class="row">{}{}{}{}{}{}{}</div>{}</div></div>{}"#,
-        team::head(tid, "Workspace"), live("strip", strip(tid, t.s("path"))), lively("stuck", "", "padding:0 24px", stuck_banner(tid, 0)), chat::panel(tid),
-        btn("Chat", "forum").cls("outline grey narrow-only").go(format!("/team/{tid}/chat")).tip("The team chat (shown on the left in wider windows)"),
-        live("view", seg("view", &[("board", "Board"), ("list", "List")], if r.s("view") == "list" { "list" } else { "board" })),
-        input("q", "", r.s("q")).ph("Search by #id or text").a("aria-label", "Search tasks").cls("grow").sty("min-width:160px").q("q"), menu("filter", btn("Filter", "filter_list").cls("outline grey"), filter),
-        when(db::tools(tid).contains("jira"), || btn("Jira", "sync").cls("outline grey").go(format!("/team/{tid}/jira")).tip("Browse your Jira tickets and add them as tasks").into_html()),
-        btn("New project", "account_tree").cls("outline grey").dlg(format!("/dlg/task/project?team={tid}")).tip("Give the lead a project: it plans tasks and subtasks and assigns the team"),
-        btn("New task", "add").cls("main").dlg(format!("/dlg/task/new?team={tid}")), lively("board", "col fill", "", board(&t, r)), tasks::pick_bar(tid)
-    ))
+            team::head(tid, "Workspace"),
+            live("strip", strip(tid, t.s("path"))),
+            lively("stuck", "", "padding:0 24px", stuck_banner(tid, 0)),
+            chat::panel(tid),
+            btn("Chat", "forum").cls("outline grey narrow-only").go(format!("/team/{tid}/chat")).tip("The team chat (shown on the left in wider windows)"),
+            live("view", seg("view", &[("board", "Board"), ("list", "List")], if r.s("view") == "list" { "list" } else { "board" })),
+            input("q", "", r.s("q")).ph("Search by #id or text").a("aria-label", "Search tasks").cls("grow").sty("min-width:160px").q("q"),
+            menu("filter", btn("Filter", "filter_list").cls("outline grey"), filter),
+            when(db::tools(tid).contains("jira"), || btn("Jira", "sync")
+                .cls("outline grey")
+                .go(format!("/team/{tid}/jira"))
+                .tip("Browse your Jira tickets and add them as tasks")
+                .into_html()),
+            btn("New project", "account_tree")
+                .cls("outline grey")
+                .dlg(format!("/dlg/task/project?team={tid}"))
+                .tip("Give the lead a project: it plans tasks and subtasks and assigns the team"),
+            btn("New task", "add").cls("main").dlg(format!("/dlg/task/new?team={tid}")),
+            lively("board", "col fill", "", board(&t, r)),
+            tasks::pick_bar(tid)
+        ),
+    )
 }

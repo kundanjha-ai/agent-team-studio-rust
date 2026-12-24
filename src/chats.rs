@@ -80,7 +80,11 @@ pub fn targets(chat: &Row, text: &str) -> Vec<String> {
         named = addressed(tid, &members, text);
     }
     let mut out: Vec<String> = vec![];
-    named.into_iter().for_each(|n| if !out.contains(&n) { out.push(n) });
+    named.into_iter().for_each(|n| {
+        if !out.contains(&n) {
+            out.push(n)
+        }
+    });
     if !out.is_empty() {
         out
     } else if direct {

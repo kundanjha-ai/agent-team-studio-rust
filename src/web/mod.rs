@@ -324,10 +324,17 @@ fn shell(p: Page) -> Html {
 <title>{}</title><link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/app.css"><link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@500&amp;display=swap"></head><body>
 {}<main id="main" class="{}" data-root="" data-every="{}">{}</main>{}<script src="/app.js"></script></body></html>"#,
-        z, z, if p.title.is_empty() { "Agent Team Studio".to_string() } else { format!("{} · Agent Team Studio", p.title) },
+        z,
+        z,
+        if p.title.is_empty() { "Agent Team Studio".to_string() } else { format!("{} · Agent Team Studio", p.title) },
         when(!bare, || h!(r#"<nav id="side" aria-label="Studio" data-root="/side?here={}" data-every="2">{}</nav>"#, p.here, side::left(&here))),
-        p.class, p.every, p.body,
-        when(!bare, || h!(r#"<aside id="right" aria-label="All open tasks" data-root="/right" data-every="5" hidden></aside>{}"#, btn("", "menu").cls("round menu-fab").tip("Menu").js("menu")))
+        p.class,
+        p.every,
+        p.body,
+        when(!bare, || h!(
+            r#"<aside id="right" aria-label="All open tasks" data-root="/right" data-every="5" hidden></aside>{}"#,
+            btn("", "menu").cls("round menu-fab").tip("Menu").js("menu")
+        ))
     )
 }
 

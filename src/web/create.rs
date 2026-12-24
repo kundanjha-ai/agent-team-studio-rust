@@ -2,7 +2,9 @@
 use super::{Do, Form, NONE, Reply, common::*, dialog, html::*, live, members::MODELS, page as page_, skills as sk, teams, there};
 use crate::{
     alts::{self, LIB, NEW},
-    creator, db, images, suggest, team as T, team_tests, util::*, work,
+    creator, db, images, suggest, team as T, team_tests,
+    util::*,
+    work,
 };
 use serde_json::{Value, json};
 
@@ -18,14 +20,26 @@ pub fn start(r: &Form) -> Res<Reply> {
             n += 1;
         }
     }
-    let kind = |k: &str, ic: &str, title: &str, text: &str| h!(
-        r#"<label class="kindcard row nw g12{}" style="flex:1 1 260px;max-width:30rem"><input type="radio" name="choice" value="{}" data-kind{}>{}<div><div class="sb">{}</div><div class="muted t12">{}</div></div></label>"#,
-        if k == "create" { " on" } else { "" }, k, Html(if k == "create" { " checked" } else { "" }.into()), icon(ic, 26, "#AAB4FF"), title, text
-    );
-    let step = |n: i64, ic: &str, title: &str, body: Html| h!(
-        r#"<div class="row nw g12 top"><span class="av no-shrink" style="width:28px;height:28px;background:#2B2F5C;color:#A9B1FF">{}</span><div class="col g12 grow" style="padding-bottom:12px"><div class="sb" style="line-height:28px">{}</div><div class="col g12" data-show="step={}">{}</div></div></div>"#,
-        icon(ic, 16, "#A9B1FF"), title, n, body
-    );
+    let kind = |k: &str, ic: &str, title: &str, text: &str| {
+        h!(
+            r#"<label class="kindcard row nw g12{}" style="flex:1 1 260px;max-width:30rem"><input type="radio" name="choice" value="{}" data-kind{}>{}<div><div class="sb">{}</div><div class="muted t12">{}</div></div></label>"#,
+            if k == "create" { " on" } else { "" },
+            k,
+            Html(if k == "create" { " checked" } else { "" }.into()),
+            icon(ic, 26, "#AAB4FF"),
+            title,
+            text
+        )
+    };
+    let step = |n: i64, ic: &str, title: &str, body: Html| {
+        h!(
+            r#"<div class="row nw g12 top"><span class="av no-shrink" style="width:28px;height:28px;background:#2B2F5C;color:#A9B1FF">{}</span><div class="col g12 grow" style="padding-bottom:12px"><div class="sb" style="line-height:28px">{}</div><div class="col g12" data-show="step={}">{}</div></div></div>"#,
+            icon(ic, 16, "#A9B1FF"),
+            title,
+            n,
+            body
+        )
+    };
     let tools = db::pref("new_tools");
     page_("New team", "", 2, h!(
         r#"<h1 class="b t24">New team</h1><div class="row g12" style="align-items:stretch">{}{}{}</div><div class="col g12" data-show="choice=import">{}</div><div class="col g12" data-show="choice=suggest">{}</div>
@@ -60,14 +74,21 @@ pub fn start(r: &Form) -> Res<Reply> {
 
 fn recent() -> Html {
     let rows = db::q("SELECT * FROM creations ORDER BY id DESC LIMIT 8", []);
-    when(!rows.is_empty(), || h!(
-        r#"<div class="col">{}<div class="panel">{}</div></div>"#, eyebrow("Recent designs"),
-        each(&rows, |c| h!(
-            r#"<div class="row nw g12" style="padding:8px 16px;border-bottom:1px solid #1E242E"><span class="mono muted t12">#{}</span><span class="sb t13 trunc" title="{}">{}</span>{}<span class="sp"></span>{}{}</div>"#,
-            c.id(), c.s("folder"), name_of(c.s("folder")), tag(if c.i("team_id") > 0 { "built" } else { c.s("status") }, "#1E242E", "#B8C0CC"), btn("Open", "").cls("flat small").go(format!("/create/{}", c.id())),
-            ibtn("close", "Remove from this list (the folder and any built team stay)").cls("small").post(format!("/do/create/forget/{}", c.id()))
-        ))
-    ))
+    when(!rows.is_empty(), || {
+        h!(
+            r#"<div class="col">{}<div class="panel">{}</div></div>"#,
+            eyebrow("Recent designs"),
+            each(&rows, |c| h!(
+                r#"<div class="row nw g12" style="padding:8px 16px;border-bottom:1px solid #1E242E"><span class="mono muted t12">#{}</span><span class="sb t13 trunc" title="{}">{}</span>{}<span class="sp"></span>{}{}</div>"#,
+                c.id(),
+                c.s("folder"),
+                name_of(c.s("folder")),
+                tag(if c.i("team_id") > 0 { "built" } else { c.s("status") }, "#1E242E", "#B8C0CC"),
+                btn("Open", "").cls("flat small").go(format!("/create/{}", c.id())),
+                ibtn("close", "Remove from this list (the folder and any built team stay)").cls("small").post(format!("/do/create/forget/{}", c.id()))
+            ))
+        )
+    })
 }
 
 // ----- one design: the chat with the Agent Creator, then the review -----
@@ -80,7 +101,12 @@ fn talk(c: &db::Row) -> Html {
             if who == "build" {
                 return h!(r#"<div class="mono muted t12 any">{}</div>"#, head(&text, 300));
             }
-            h!(r#"<div class="panel p12" style="{}"><div class="b t14">{}</div>{}</div>"#, if who == "You" { "background:#13233A" } else { "" }, who, markdown(&images::show(&text)))
+            h!(
+                r#"<div class="panel p12" style="{}"><div class="b t14">{}</div>{}</div>"#,
+                if who == "You" { "background:#13233A" } else { "" },
+                who,
+                markdown(&images::show(&text))
+            )
         }),
         match c.s("status") {
             "thinking" => spinner("The Agent Creator is thinking…"),
@@ -92,11 +118,22 @@ fn talk(c: &db::Row) -> Html {
 
 pub fn page(id: i64, _: &Form) -> Res<Reply> {
     let c = there("creations", id)?;
-    page_("Create a new team", "", 2, h!(
-        r#"<div><h1 class="b t24">Create a new team</h1><div class="muted t12 any">{}</div></div>{}<div data-form><div class="shots"></div><div class="row nw low">{}{}{}{}</div></div><div id="review" data-root="/part/create/review/{}" data-every="2">{}</div>"#,
-        c.s("folder"), live("talk", talk(&c)), area("text", "Your answer, or a change you want", "").cls("grow"), pics_button("studio", true), btn("Send", "send").post(format!("/do/create/reply/{id}")),
-        btn("Stop", "stop").cls("flat red").post(format!("/do/create/stop/{id}")), id, live("rev", review(&c))
-    ))
+    page_(
+        "Create a new team",
+        "",
+        2,
+        h!(
+            r#"<div><h1 class="b t24">Create a new team</h1><div class="muted t12 any">{}</div></div>{}<div data-form><div class="shots"></div><div class="row nw low">{}{}{}{}</div></div><div id="review" data-root="/part/create/review/{}" data-every="2">{}</div>"#,
+            c.s("folder"),
+            live("talk", talk(&c)),
+            area("text", "Your answer, or a change you want", "").cls("grow"),
+            pics_button("studio", true),
+            btn("Send", "send").post(format!("/do/create/reply/{id}")),
+            btn("Stop", "stop").cls("flat red").post(format!("/do/create/stop/{id}")),
+            id,
+            live("rev", review(&c))
+        ),
+    )
 }
 
 pub fn part(p: &[&str], _: &Form) -> Res<Reply> {
@@ -113,21 +150,26 @@ fn design(c: &db::Row) -> Option<Value> {
     let mut d = c.json("proposal");
     for a in d["agents"].as_array_mut()? {
         if !a["skills"].as_array().is_some_and(|s| s.iter().all(|s| s["name"].is_string())) {
-            a["skills"] = creator::suggested(&work::text(&a["name"]), &work::text(&a["role"])).into_iter().map(|(name, id)| json!({"name": name, "id": id})).collect();
+            a["skills"] =
+                creator::suggested(&work::text(&a["name"]), &work::text(&a["role"])).into_iter().map(|(name, id)| json!({"name": name, "id": id})).collect();
         }
     }
     Some(d)
 }
 
 const LISTS: [(&str, &str); 5] = [
-    ("ask_first", "Must ask you first"), ("never", "Never allowed"), ("good", "What good work means, as checks"), ("critical", "Critical mistakes it must never make"),
+    ("ask_first", "Must ask you first"),
+    ("never", "Never allowed"),
+    ("good", "What good work means, as checks"),
+    ("critical", "Critical mistakes it must never make"),
     ("output_folders", "Folders in the team folder where it may save work without asking"),
 ];
 
 fn review(c: &db::Row) -> Html {
     if c.s("status") == "done" {
         return h!(
-            r#"<div class="panel col p16" style="background:#11291F;border-color:#1F5A41"><div class="b">Your team is ready.</div><div>{}</div></div>"#, btn("Open the team", "groups").go(format!("/team/{}", c.i("team_id")))
+            r#"<div class="panel col p16" style="background:#11291F;border-color:#1F5A41"><div class="b">Your team is ready.</div><div>{}</div></div>"#,
+            btn("Open the team", "groups").go(format!("/team/{}", c.i("team_id")))
         );
     }
     let Some(d) = design(c) else { return Html::default() };
@@ -138,14 +180,19 @@ fn review(c: &db::Row) -> Html {
         let model = MODELS.iter().find(|m| m.0 == model).map_or("inherit", |m| m.0);
         h!(
             r#"<div class="row nw low">{}{}{}{}{}</div><div class="row g4" style="margin-bottom:8px"><span class="muted t12">Skills</span>{}{}</div>"#,
-            input("name", "Name", &work::text(&a["name"])).sty("width:190px"), input("role", "Role", &work::text(&a["role"])).cls("grow"), select("model", "Model", &MODELS, model).sty("width:176px"),
-            input("tools", "Tools (comma separated)", &tools(a)).sty("width:288px"), ibtn("delete", "Remove this member").cls("red").post(format!("/do/create/drop/{id}/{i}")),
+            input("name", "Name", &work::text(&a["name"])).sty("width:190px"),
+            input("role", "Role", &work::text(&a["role"])).cls("grow"),
+            select("model", "Model", &MODELS, model).sty("width:176px"),
+            input("tools", "Tools (comma separated)", &tools(a)).sty("width:288px"),
+            ibtn("delete", "Remove this member").cls("red").post(format!("/do/create/drop/{id}/{i}")),
             each(a["skills"].as_array().into_iter().flatten().enumerate(), |(j, s)| {
                 let have = !work::text(&s["id"]).is_empty();
                 h!(
                     r#"<span class="tag" style="background:#1C2430;color:#fff;gap:4px" title="{}">{}{}{}</span>"#,
                     if have { "In your library, passed the security check" } else { "Downloaded and scanned during the build. Left out if it fails" },
-                    if have { icon("shield", 14, "#3DD68C") } else { icon("download", 14, "#8B94A3") }, work::text(&s["name"]), ibtn("close", "Leave this skill out").cls("small").post(format!("/do/create/unskill/{id}/{i}/{j}"))
+                    if have { icon("shield", 14, "#3DD68C") } else { icon("download", 14, "#8B94A3") },
+                    work::text(&s["name"]),
+                    ibtn("close", "Leave this skill out").cls("small").post(format!("/do/create/unskill/{id}/{i}/{j}"))
                 )
             }),
             btn("Add skill", "add").cls("flat small").post(format!("/do/create/skills/{id}/{i}"))
@@ -154,19 +201,28 @@ fn review(c: &db::Row) -> Html {
     h!(
         r#"<div class="panel col g12 p16"><h2>Review the design</h2>{}<div class="tx2">{}</div>{}<div class="b mt8">Members</div>{}<div>{}</div>{}{}{}
 <div class="muted t12">Want something different? Type it in the box above instead, and it redesigns.</div><div class="warn t12">Building uses roughly 100–200K tokens: it writes the files and validates them. Adding skills uses no tokens.</div>{}<div>{}</div></div>"#,
-        input("team_name", "Team name", &t("team_name")).sty("width:384px;max-width:100%"), t("summary"),
+        input("team_name", "Team name", &t("team_name")).sty("width:384px;max-width:100%"),
+        t("summary"),
         when(d["fit"]["team_needed"] == false, || h!(
             r#"<div style="background:#2A1E0E;border-radius:8px;padding:10px 14px"><div class="b warn">You may not need a team for this</div><div class="t14">{} {}</div><div class="muted t12">You can still build it if you prefer.</div></div>"#,
-            work::text(&d["fit"]["why"]), work::text(&d["fit"]["instead"])
+            work::text(&d["fit"]["why"]),
+            work::text(&d["fit"]["instead"])
         )),
-        each(d["agents"].as_array().into_iter().flatten().enumerate(), member), btn("Add member", "person_add").flat().post(format!("/do/create/member/{id}")),
+        each(d["agents"].as_array().into_iter().flatten().enumerate(), member),
+        btn("Add member", "person_add").flat().post(format!("/do/create/member/{id}")),
         each(LISTS, |(k, l)| area(k, &format!("{l} (one per line)"), &work::texts(&d[k]).join("\n")).into_html()),
-        number("pass_mark", "Pass mark for its tests, in %", team_tests::mark_of(&t("pass_mark")), 1, 100).sty("width:256px").tip("Share of the team's test jobs it must get right. Add the tests after building, in the Tests tab."),
+        number("pass_mark", "Pass mark for its tests, in %", team_tests::mark_of(&t("pass_mark")), 1, 100)
+            .sty("width:256px")
+            .tip("Share of the team's test jobs it must get right. Add the tests after building, in the Tests tab."),
         each([("connections", "Connections needed"), ("assumptions", "Assumptions it made")], |(k, l)| {
             let v = work::texts(&d[k]);
             when(!v.is_empty(), || h!(r#"<div class="b mt8">{}</div>{}"#, l, each(&v, |x| h!(r#"<div class="t14 any">• {}</div>"#, x))))
         }),
-        check("trust", "Trust this folder in Claude Code (needed so the team's permission rules work; same as accepting Claude Code's trust dialog)", d["trust"] != false),
+        check(
+            "trust",
+            "Trust this folder in Claude Code (needed so the team's permission rules work; same as accepting Claude Code's trust dialog)",
+            d["trust"] != false
+        ),
         btn("Build this team", "construction").cls("green").post(format!("/do/create/build/{id}"))
     )
 }
@@ -210,28 +266,53 @@ pub fn dlg(p: &[&str], r: &Form) -> Res<Reply> {
     rows.retain(|x| format!("{} {} {}", x.name, x.why, x.source).to_lowercase().contains(&q));
     rows.sort_by(|a, b| (!a.blocked.is_empty(), &a.name).cmp(&(!b.blocked.is_empty(), &b.name)));
     let at = "team=0&slot=_new";
-    dialog(700, 2, h!(
-        r#"<h2>Skills for {}</h2><div class="muted t12">Tick the ones to add when the team is built. New ones are scanned now and also stay in your library; one from GitHub waits there for your OK first (<a href="/library" target="_blank">open the library</a>). Uses no Claude tokens.</div>{}{}{}{}"#,
-        work::text(&a["name"]),
-        live("cs-top", h!(
-            r#"<div class="row">{}</div>{}"#,
-            alts::job(LIB, NEW).map_or_else(
-                || h!("{}{}", btn("GitHub link", "link").cls("outline small").dlg(format!("/dlg/skills/ask/link?{at}")), btn("From this PC", "computer").cls("outline small").post(format!("/do/skills/pc?{at}"))),
-                |j| spinner(&j)
+    dialog(
+        700,
+        2,
+        h!(
+            r#"<h2>Skills for {}</h2><div class="muted t12">Tick the ones to add when the team is built. New ones are scanned now and also stay in your library; one from GitHub waits there for your OK first (<a href="/library" target="_blank">open the library</a>). Uses no Claude tokens.</div>{}{}{}{}"#,
+            work::text(&a["name"]),
+            live(
+                "cs-top",
+                h!(
+                    r#"<div class="row">{}</div>{}"#,
+                    alts::job(LIB, NEW).map_or_else(
+                        || h!(
+                            "{}{}",
+                            btn("GitHub link", "link").cls("outline small").dlg(format!("/dlg/skills/ask/link?{at}")),
+                            btn("From this PC", "computer").cls("outline small").post(format!("/do/skills/pc?{at}"))
+                        ),
+                        |j| spinner(&j)
+                    ),
+                    each(alts::note(LIB, NEW).lines().filter(|l| !l.is_empty()), |l| h!(r#"<div class="warn t12 any">{}</div>"#, l))
+                )
             ),
-            each(alts::note(LIB, NEW).lines().filter(|l| !l.is_empty()), |l| h!(r#"<div class="warn t12 any">{}</div>"#, l))
-        )),
-        input("q", "", r.s("q")).a("aria-label", "Search").ph("Search the library…").q("q"),
-        live("cs-list", h!(
-            "{}{}", when(rows.is_empty(), || h!(r#"<div class="muted t14">{}</div>"#, if q.is_empty() { "The library is empty. Use a GitHub link or a folder on this PC." } else { "Nothing found." })),
-            each(&rows, |x| h!(
-                r#"<div class="row nw" style="padding:4px 0">{}{}<div class="grow"><div class="sb t14 trunc">{}</div><div class="muted t12 trunc" title="{}">{}</div></div></div>"#,
-                check("tick", "", on.contains(&x.id)).a("aria-label", &x.name).off(!x.blocked.is_empty()).change(format!("/do/create/tick/{}/{i}?id={}", c.id(), quote(&x.id, ""))),
-                sk::score_badge(&x.result, if x.blocked.is_empty() { "#3DD68C" } else { "#F87171" }), x.name, x.why, if x.why.is_empty() { &x.source } else { &x.why }
-            ))
-        )),
-        foot(btn("Done", "").js("close").into_html())
-    ))
+            input("q", "", r.s("q")).a("aria-label", "Search").ph("Search the library…").q("q"),
+            live(
+                "cs-list",
+                h!(
+                    "{}{}",
+                    when(rows.is_empty(), || h!(
+                        r#"<div class="muted t14">{}</div>"#,
+                        if q.is_empty() { "The library is empty. Use a GitHub link or a folder on this PC." } else { "Nothing found." }
+                    )),
+                    each(&rows, |x| h!(
+                        r#"<div class="row nw" style="padding:4px 0">{}{}<div class="grow"><div class="sb t14 trunc">{}</div><div class="muted t12 trunc" title="{}">{}</div></div></div>"#,
+                        check("tick", "", on.contains(&x.id)).a("aria-label", &x.name).off(!x.blocked.is_empty()).change(format!(
+                            "/do/create/tick/{}/{i}?id={}",
+                            c.id(),
+                            quote(&x.id, "")
+                        )),
+                        sk::score_badge(&x.result, if x.blocked.is_empty() { "#3DD68C" } else { "#F87171" }),
+                        x.name,
+                        x.why,
+                        if x.why.is_empty() { &x.source } else { &x.why }
+                    ))
+                )
+            ),
+            foot(btn("Done", "").js("close").into_html())
+        ),
+    )
 }
 
 /// A folder for a new team: chosen, and without a team in it.
@@ -274,8 +355,12 @@ pub fn act(p: &[&str], r: &Form) -> Res<Do> {
             }
             let folder = new_folder(r)?;
             let need: Vec<String> = r.all("need").into_iter().filter(|k| db::TOOLS.iter().any(|t| t.0 == k)).collect();
-            let tools: Vec<String> = db::TOOLS.iter().map(|(k, l)| format!("{l}: {}", if need.iter().any(|n| n == k) { "yes, the team uses it" } else { "no, do not add it" })).collect();
-            let id = creator::start(&folder, if *mode == "guided" { "guided" } else { "describe" }, &format!("{}\n\nTools: {}", take(r, "text"), tools.join("; ")))?;
+            let tools: Vec<String> = db::TOOLS
+                .iter()
+                .map(|(k, l)| format!("{l}: {}", if need.iter().any(|n| n == k) { "yes, the team uses it" } else { "no, do not add it" }))
+                .collect();
+            let id =
+                creator::start(&folder, if *mode == "guided" { "guided" } else { "describe" }, &format!("{}\n\nTools: {}", take(r, "text"), tools.join("; ")))?;
             db::set_setting(&format!("create_tools:{id}"), &need.join(","));
             let g = db::group_id(r.s("group")).filter(|g| *g > 0);
             db::set_setting(&format!("create_group:{id}"), &g.map_or(String::new(), |g| g.to_string()));
@@ -310,7 +395,8 @@ pub fn act(p: &[&str], r: &Form) -> Res<Do> {
             if *what == "tick" {
                 // from the skills window: the review itself was saved when it opened
                 let mut x = design(&c).ok_or("This design can't be changed now.")?;
-                let s = alts::drafts(LIB, NEW).into_iter().find(|s| s.id == r.s("id") && s.blocked.is_empty()).ok_or("That skill is no longer in the library.")?;
+                let s =
+                    alts::drafts(LIB, NEW).into_iter().find(|s| s.id == r.s("id") && s.blocked.is_empty()).ok_or("That skill is no longer in the library.")?;
                 let list = x["agents"].get_mut(n(0)).and_then(|a| a["skills"].as_array_mut()).ok_or(NONE)?;
                 list.retain(|k| k["name"] != s.name.as_str());
                 if r.on("value") {

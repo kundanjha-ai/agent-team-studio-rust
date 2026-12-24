@@ -19,10 +19,7 @@ fn facts(rid: i64) -> String {
     let ids: Vec<i64> = fam.iter().map(Row::id).collect();
     let m = db::marks(ids.len());
     let logs = q(&format!("SELECT task_id, ts, text FROM logs WHERE task_id IN ({m}) ORDER BY id"), db::ids(&ids));
-    let by = q(
-        &format!("SELECT COALESCE(NULLIF(phase,''),'other') p, SUM(tokens) t FROM usage WHERE task_id IN ({m}) GROUP BY p"),
-        db::ids(&ids),
-    );
+    let by = q(&format!("SELECT COALESCE(NULLIF(phase,''),'other') p, SUM(tokens) t FROM usage WHERE task_id IN ({m}) GROUP BY p"), db::ids(&ids));
     let mins = logs.last().map_or(0, |l| ((l.f("ts") - logs[0].f("ts")) / 60.0) as i64);
     let by: Vec<String> = by.iter().map(|u| format!("{} {}", u.s("p"), u.i("t"))).collect();
     let dash = |s: &str| if s.is_empty() { "-".to_string() } else { s.to_string() };
@@ -110,7 +107,9 @@ pub fn sweep() {
     }
     let ended = |id: i64| db::one("SELECT MAX(ts) ts FROM logs WHERE task_id=?", [id]).map_or(0.0, |r| r.f("ts"));
     for team in q("SELECT * FROM teams WHERE run_review>0", []) {
-        let hit = work::requests(team.id()).into_iter().find(|r| r.s("run_review").is_empty() && ended(r.id()) > team.f("run_review") && work::rollup(r.id()).0 == "Done");
+        let hit = work::requests(team.id())
+            .into_iter()
+            .find(|r| r.s("run_review").is_empty() && ended(r.id()) > team.f("run_review") && work::rollup(r.id()).0 == "Done");
         if let Some(r) = hit {
             return start(r.id());
         }

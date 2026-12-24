@@ -85,14 +85,30 @@ pub fn avatar(name: &str, size: i64, dot: &str, shown: &str) -> Html {
     let (bg, fg) = av_colors(name);
     h!(
         r#"<div class="av" aria-hidden="true" style="width:{}px;height:{}px;background:{};color:{};font-size:{}px">{}{}</div>"#,
-        size, size, bg, fg, (size / 3).max(10), initials(if shown.is_empty() { name } else { shown }),
-        when(!dot.is_empty(), || h!(r#"<span style="position:absolute;right:-2px;bottom:-2px;width:10px;height:10px;border-radius:50%;border:2px solid #12171E;background:{}"></span>"#, dot))
+        size,
+        size,
+        bg,
+        fg,
+        (size / 3).max(10),
+        initials(if shown.is_empty() { name } else { shown }),
+        when(!dot.is_empty(), || h!(
+            r#"<span style="position:absolute;right:-2px;bottom:-2px;width:10px;height:10px;border-radius:50%;border:2px solid #12171E;background:{}"></span>"#,
+            dot
+        ))
     )
 }
 
 /// A square with an icon in it.
 pub fn badge_icon(name: &str, size: i64, bg: &str, fg: &str) -> Html {
-    h!(r#"<div class="av" style="width:{}px;height:{}px;border-radius:{}px;background:{};color:{}">{}</div>"#, size, size, size / 4, bg, fg, icon(name, size * 11 / 20, ""))
+    h!(
+        r#"<div class="av" style="width:{}px;height:{}px;border-radius:{}px;background:{};color:{}">{}</div>"#,
+        size,
+        size,
+        size / 4,
+        bg,
+        fg,
+        icon(name, size * 11 / 20, "")
+    )
 }
 
 /// Waiting items that are really yours: not ones auto-approval is about to decide.
@@ -105,7 +121,9 @@ pub fn yours_now() -> Vec<Row> {
 /// A 'needs you' item has saved suggested answers or a recommendation (for the list tag).
 pub fn has_hints(x: &Row) -> bool {
     x.s("status") == "needs_you"
-        && auto::suggestions(x).is_some_and(|s| ["answers", "explain", "recommend"].iter().any(|k| s[k].as_array().is_some_and(|a| !a.is_empty()) || s[k].as_str().is_some_and(|t| !t.is_empty())))
+        && auto::suggestions(x).is_some_and(|s| {
+            ["answers", "explain", "recommend"].iter().any(|k| s[k].as_array().is_some_and(|a| !a.is_empty()) || s[k].as_str().is_some_and(|t| !t.is_empty()))
+        })
 }
 
 /// Pick a group, or type a new name to make one. db::group_id turns the value into an id.
@@ -129,9 +147,19 @@ pub fn ago(ts: f64) -> String {
 /// Context fill of one run: how full the agent's working memory is. Past ~80% Claude compacts or loses detail.
 pub fn ctx_bar(ctx: i64, window: i64) -> Html {
     let pct = if ctx > 0 { (100 * ctx / window.max(1)).min(100) } else { 0 };
-    let c = if pct < 60 { "#3DD68C" } else if pct < 85 { "#FFB547" } else { "#F87171" };
+    let c = if pct < 60 {
+        "#3DD68C"
+    } else if pct < 85 {
+        "#FFB547"
+    } else {
+        "#F87171"
+    };
     let text = if ctx > 0 { format!("{} of {} · {pct}%", fmt(ctx), fmt(window)) } else { "starting…".into() };
-    h!(r#"<div class="col g4"><div class="row nw"><span class="eyebrow sp">Context</span><span class="mono muted t11">{}</span></div><div class="row">{}</div></div>"#, text, bar(pct, 6, c))
+    h!(
+        r#"<div class="col g4"><div class="row nw"><span class="eyebrow sp">Context</span><span class="mono muted t11">{}</span></div><div class="row">{}</div></div>"#,
+        text,
+        bar(pct, 6, c)
+    )
 }
 
 /// The one status badge every task chip uses: working 3m / in review / needs you / paused.
@@ -158,9 +186,16 @@ pub fn family_rows(tid: i64, fam: &[(usize, Row)]) -> Html {
         let who = if k.s("owner").is_empty() { "anyone".to_string() } else { db::display(tid, k.s("owner")) };
         h!(
             r#"<div class="row nw hov link" style="padding:7px 8px 7px {}px;border-radius:8px" data-go="/task/{}">{}{}<span class="mono muted t11">#{}</span><span class="grow trunc t13">{}</span>{}{}<span class="tx2 t12 trunc" style="width:90px">{}</span><span class="muted t11" style="width:70px">{}</span></div>"#,
-            8 + 22 * depth, k.id(), when(*depth > 0, || h!(r#"<span class="muted">↳</span>"#)), dot(color(k.s("status"))), k.id(), title_of(k),
+            8 + 22 * depth,
+            k.id(),
+            when(*depth > 0, || h!(r#"<span class="muted">↳</span>"#)),
+            dot(color(k.s("status"))),
+            k.id(),
+            title_of(k),
             when(k.s("origin").starts_with("teammate:"), || tag("teammate question", "#1E1830", "#C79BFF")),
-            avatar(if k.s("owner").is_empty() { "anyone" } else { k.s("owner") }, 22, "", if k.s("owner").is_empty() { "?" } else { &who }), who, plain(k.s("status"))
+            avatar(if k.s("owner").is_empty() { "anyone" } else { k.s("owner") }, 22, "", if k.s("owner").is_empty() { "?" } else { &who }),
+            who,
+            plain(k.s("status"))
         )
     })
 }
@@ -199,26 +234,49 @@ pub fn token_label(ids: &[i64], running: bool) -> Html {
     when(n > 0 || running, || {
         h!(
             r#"<span class="mono no-shrink t11" style="color:{}" title="Claude tokens used by this task: work, planning and reviews">{}{} tokens</span>"#,
-            if live > 0 { "#3DD68C" } else { "#8B94A3" }, if running { "⚡ " } else { "" }, fmt(n)
+            if live > 0 { "#3DD68C" } else { "#8B94A3" },
+            if running { "⚡ " } else { "" },
+            fmt(n)
         )
     })
 }
 
 /// A row of buttons of which one is on. Each option: value, label.
 pub fn seg(key: &str, opts: &[(&str, &str)], on: &str) -> Html {
-    h!(r#"<div class="seg" role="group">{}</div>"#, each(opts, |(v, l)| btn(l, "").cls(if *v == on { "on" } else { "" }).a("aria-pressed", &(*v == on).to_string()).q(format!("{key}={}", quote(v, ""))).into_html()))
+    h!(
+        r#"<div class="seg" role="group">{}</div>"#,
+        each(opts, |(v, l)| btn(l, "")
+            .cls(if *v == on { "on" } else { "" })
+            .a("aria-pressed", &(*v == on).to_string())
+            .q(format!("{key}={}", quote(v, "")))
+            .into_html())
+    )
 }
 
 /// The same inside a form.
 pub fn seg_field(name: &str, opts: &[(&str, &str)], on: &str) -> Html {
     h!(
         r#"<div class="seg">{}</div>"#,
-        each(opts, |(v, l)| h!(r#"<label><input type="radio" name="{}" value="{}"{}>{}</label>"#, name, v, Html(if *v == on { " checked" } else { "" }.into()), l))
+        each(opts, |(v, l)| h!(
+            r#"<label><input type="radio" name="{}" value="{}"{}>{}</label>"#,
+            name,
+            v,
+            Html(if *v == on { " checked" } else { "" }.into()),
+            l
+        ))
     )
 }
 
 pub fn radios<A: AsRef<str>, B: AsRef<str>>(name: &str, opts: &[(A, B)], on: &str) -> Html {
-    each(opts, |(v, l)| h!(r#"<label class="check"><input type="radio" name="{}" value="{}"{}><span>{}</span></label>"#, name, v.as_ref(), Html(if v.as_ref() == on { " checked" } else { "" }.into()), l.as_ref()))
+    each(opts, |(v, l)| {
+        h!(
+            r#"<label class="check"><input type="radio" name="{}" value="{}"{}><span>{}</span></label>"#,
+            name,
+            v.as_ref(),
+            Html(if v.as_ref() == on { " checked" } else { "" }.into()),
+            l.as_ref()
+        )
+    })
 }
 
 /// A line in a menu.
@@ -246,25 +304,42 @@ pub fn eyebrow(text: &str) -> Html {
 pub fn letter(name: &str, size: i64) -> Html {
     h!(
         r#"<div class="av" aria-hidden="true" style="width:{}px;height:{}px;border-radius:{}px;background:#2B2F5C;color:#A9B1FF;font-size:{}px">{}</div>"#,
-        size, size, size * 10 / 44, size * 2 / 5, name.chars().next().unwrap_or('?').to_uppercase().to_string()
+        size,
+        size,
+        size * 10 / 44,
+        size * 2 / 5,
+        name.chars().next().unwrap_or('?').to_uppercase().to_string()
     )
 }
 
 pub fn running_pill(on: bool) -> Html {
     let (bg, fg, d, t) = if on { ("#11291F", "#3DD68C", "#3DD68C", "Running") } else { ("#1E242E", "#B8C0CC", "#8B94A3", "Paused") };
-    h!(r#"<span class="pill no-shrink" style="background:{};color:{}"><span class="dot" style="width:6px;height:6px;background:{}"></span>{}</span>"#, bg, fg, d, t)
+    h!(
+        r#"<span class="pill no-shrink" style="background:{};color:{}"><span class="dot" style="width:6px;height:6px;background:{}"></span>{}</span>"#,
+        bg,
+        fg,
+        d,
+        t
+    )
 }
 
 // ----- pictures for a text box: paste into it (Ctrl+V) or pick files -----
 
 /// `sub`: the uploads folder: a team's id or "studio".
 pub fn pics_button(sub: &str, compact: bool) -> Html {
-    let b = if compact { ibtn("add_photo_alternate", "Add image (or paste it with Ctrl+V)") } else { btn("Add image", "add_photo_alternate").cls("flat dim small") };
+    let b = if compact {
+        ibtn("add_photo_alternate", "Add image (or paste it with Ctrl+V)")
+    } else {
+        btn("Add image", "add_photo_alternate").cls("flat dim small")
+    };
     b.a("data-pics", sub).js("pics").into_html()
 }
 
 pub fn pics(sub: &str) -> Html {
-    h!(r#"<div class="row g12">{}<span class="muted t11">or paste it in the text box with Ctrl+V</span></div><div class="shots"></div>"#, pics_button(sub, false))
+    h!(
+        r#"<div class="row g12">{}<span class="muted t11">or paste it in the text box with Ctrl+V</span></div><div class="shots"></div>"#,
+        pics_button(sub, false)
+    )
 }
 
 /// The text of a box with the pictures added to it.
@@ -273,7 +348,9 @@ pub fn take(r: &Form, name: &str) -> String {
 }
 
 pub fn upload(sub: &str, name: &str, body: &[u8]) -> Res<Value> {
-    let p = images::new_path(sub, name).filter(|_| !body.is_empty() && body.len() <= images::MAX_BYTES).ok_or("Only PNG, JPG, GIF or WebP pictures up to 20 MB.")?;
+    let p = images::new_path(sub, name)
+        .filter(|_| !body.is_empty() && body.len() <= images::MAX_BYTES)
+        .ok_or("Only PNG, JPG, GIF or WebP pictures up to 20 MB.")?;
     write(&p, body)?;
     Ok(json!({"path": p.to_string_lossy(), "url": format!("/uploads/{sub}/{}", name_of(&p))}))
 }
@@ -322,8 +399,13 @@ pub fn folder_buttons(name: &str) -> Html {
 pub fn folder_field(label: &str, value: &str) -> Html {
     h!(
         r#"<div class="row low">{}{}</div>{}"#,
-        input("workdir", label, value).cls("grow").sty("min-width:220px").ph(if cfg!(windows) { r"Empty = the team folder. e.g. E:\projects\my_firmware" } else { "Empty = the team folder. e.g. /home/me/projects/my_firmware" }),
-        folder_buttons("workdir"), git_slot()
+        input("workdir", label, value).cls("grow").sty("min-width:220px").ph(if cfg!(windows) {
+            r"Empty = the team folder. e.g. E:\projects\my_firmware"
+        } else {
+            "Empty = the team folder. e.g. /home/me/projects/my_firmware"
+        }),
+        folder_buttons("workdir"),
+        git_slot()
     )
 }
 
@@ -356,11 +438,17 @@ pub fn git_bar(r: &Form) -> Html {
         opts.insert(0, (s.current.clone(), if s.current.is_empty() { "(no branch)".into() } else { s.current.clone() }));
     }
     let n = |k: i64, text: &str| if k > 0 { Some(format!("{k} {text}")) } else { None };
-    let warn: Vec<String> = [n(s.changed as i64, "changed file(s) not committed"), n(s.ahead, "commit(s) not pushed"), n(s.behind, "new commit(s) to get")].into_iter().flatten().collect();
+    let warn: Vec<String> = [n(s.changed as i64, "changed file(s) not committed"), n(s.ahead, "commit(s) not pushed"), n(s.behind, "new commit(s) to get")]
+        .into_iter()
+        .flatten()
+        .collect();
     h!(
         r#"<div class="col g4"><div class="row nw low">{}{}</div>{}{}</div>"#,
         select("branch", &format!("Branch ({})", s.branches.len()), &opts, &s.current).cls("grow").change("/do/git/switch"),
-        btn("Get latest", "sync").flat().post("/do/git/latest").tip("Downloads new commits and branches. Never merges or pushes. If a Git sign-in window opens, sign in there."),
+        btn("Get latest", "sync")
+            .flat()
+            .post("/do/git/latest")
+            .tip("Downloads new commits and branches. Never merges or pushes. If a Git sign-in window opens, sign in there."),
         each(&s.last, |[who, when, what]| h!(r#"<div class="t12 muted any">Last commit: {} · {}, {}</div>"#, head(what, 90), who, when)),
         when(!warn.is_empty(), || h!(r#"<div class="t12 warn">{}</div>"#, warn.join(" · ")))
     )
@@ -379,13 +467,23 @@ pub fn folder_dlg(r: &Form) -> Res<Reply> {
     let to = r.or("to", "workdir");
     let now = lock(&COPY).clone();
     let last = db::one("SELECT workdir FROM tasks WHERE workdir!='' ORDER BY id DESC LIMIT 1", []);
-    let into = Some(r.path("into")).filter(|s| !s.is_empty()).or(Some(db::setting("clone_into"))).filter(|s| !s.is_empty()).or_else(|| Some(Path::new(last?.s("workdir")).parent()?.to_string_lossy().into_owned())).unwrap_or_default();
+    let into = Some(r.path("into"))
+        .filter(|s| !s.is_empty())
+        .or(Some(db::setting("clone_into")))
+        .filter(|s| !s.is_empty())
+        .or_else(|| Some(Path::new(last?.s("workdir")).parent()?.to_string_lossy().into_owned()))
+        .unwrap_or_default();
     let body = match now {
         Some(Copying { done: Some(Ok((folder, notes))), .. }) => h!(
             r#"<div class="row nw">{}<h2>{} is on this PC</h2></div><div class="mono t12 tx2 any">{}</div><div class="t14">Choose the branch your team should work on:</div>
 <input type="hidden" name="workdir" value="{}">{}{}<div class="row right">{}</div>"#,
-            icon("check_circle", 26, "#3DD68C"), name_of(&folder), folder.to_string_lossy().into_owned(), folder.to_string_lossy().into_owned(), git_slot(),
-            each(&notes, |n| h!(r#"<div class="t14 warn">{}</div>"#, n)), btn("Done", "check").post(format!("/do/clone/done?to={to}"))
+            icon("check_circle", 26, "#3DD68C"),
+            name_of(&folder),
+            folder.to_string_lossy().into_owned(),
+            folder.to_string_lossy().into_owned(),
+            git_slot(),
+            each(&notes, |n| h!(r#"<div class="t14 warn">{}</div>"#, n)),
+            btn("Done", "check").post(format!("/do/clone/done?to={to}"))
         ),
         c => {
             let busy = c.as_ref().is_some_and(|c| c.done.is_none());
@@ -394,11 +492,17 @@ pub fn folder_dlg(r: &Form) -> Res<Reply> {
 {}<div data-echo="/part/git" data-on="link"></div><div class="row nw low">{}{}</div>
 <div class="t14 tx2">You choose the branch after the download.</div><div class="t12 muted">Git uses the sign-in already saved on this PC, and asks only if there is none. Never put a password or token in the link.</div>
 {}{}<div class="row right">{}{}</div>"#,
-                input("link", "Git link: GitHub, AWS CodeCommit or another server", r.s("link")).ph("Paste the clone link or the project's page").a("autofocus", "").a("data-enter", "").off(busy),
-                input("into", "Put it in this folder", &into).cls("grow").off(busy), btn("Browse…", "folder_open").flat().post("/do/folder/into").off(busy),
+                input("link", "Git link: GitHub, AWS CodeCommit or another server", r.s("link"))
+                    .ph("Paste the clone link or the project's page")
+                    .a("autofocus", "")
+                    .a("data-enter", "")
+                    .off(busy),
+                input("into", "Put it in this folder", &into).cls("grow").off(busy),
+                btn("Browse…", "folder_open").flat().post("/do/folder/into").off(busy),
                 when(busy, || spinner(&c.as_ref().map(|c| lock(&c.job.text).clone()).unwrap_or_default())),
                 each(c.as_ref().and_then(|c| c.done.clone()).and_then(Result::err), |e| h!(r#"<div class="t14 warn any">{}</div>"#, e)),
-                btn("Cancel", "").flat().post("/do/clone/cancel"), btn("Clone", "cloud_download").post(format!("/do/clone/start?to={to}")).a("data-main", "").off(busy)
+                btn("Cancel", "").flat().post("/do/clone/cancel"),
+                btn("Clone", "cloud_download").post(format!("/do/clone/start?to={to}")).a("data-main", "").off(busy)
             )
         }
     };
@@ -461,13 +565,18 @@ pub fn stuck_banner(tid: i64, id: i64) -> Html {
     when(!rows.is_empty(), || {
         h!(
             r#"<div class="panel col" style="padding:12px 16px;border-color:#6B5418;background:#221C0E"><div class="row nw">{}<span class="sb">{}</span></div>{}<div class="muted t12">A long build or flash shows nothing until it ends: if that was the last step, it may still be working.</div></div>"#,
-            icon("hourglass_disabled", 20, "#FFB547"), if id > 0 { "This task looks stuck".to_string() } else { format!("{} task(s) look stuck", rows.len()) },
+            icon("hourglass_disabled", 20, "#FFB547"),
+            if id > 0 { "This task looks stuck".to_string() } else { format!("{} task(s) look stuck", rows.len()) },
             each(rows.iter().take(6), |(t, mins, last)| h!(
                 r#"<div class="row nw"><div class="col g0 grow">{}<div class="tx2 t12 any">No activity for {} min{}</div></div>{}{}</div>"#,
-                when(id == 0, || h!(r#"<div class="t14 sb trunc" title="{}">#{} {}</div>"#, t.s("title"), t.id(), t.s("title"))), *mins,
+                when(id == 0, || h!(r#"<div class="t14 sb trunc" title="{}">#{} {}</div>"#, t.s("title"), t.id(), t.s("title"))),
+                *mins,
                 if last.is_empty() { String::new() } else { format!(" · last: {last}") },
                 when(id == 0, || btn("Open", "").flat().go(format!("/task/{}", t.id())).into_html()),
-                btn("Restart", "restart_alt").cls("orange").post(format!("/do/task/restart/{}", t.id())).tip("Stops the agent and starts the task again from the beginning")
+                btn("Restart", "restart_alt")
+                    .cls("orange")
+                    .post(format!("/do/task/restart/{}", t.id()))
+                    .tip("Stops the agent and starts the task again from the beginning")
             ))
         )
     })

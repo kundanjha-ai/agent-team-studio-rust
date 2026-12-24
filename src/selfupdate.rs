@@ -200,7 +200,10 @@ pub fn apply() {
         return say("app", &format!("Nothing was changed. {}", tail(why, 600)));
     }
     if let Err(e) = guarded(check).and_then(|r| r) {
-        let back = restore(&app, &bk).map_or_else(|x| format!("but putting it back failed ({x}); the backup is data/backups/{}", name_of(&bk)), |_| "so the Studio was **put back as it was**".into());
+        let back = restore(&app, &bk).map_or_else(
+            |x| format!("but putting it back failed ({x}); the backup is data/backups/{}", name_of(&bk)),
+            |_| "so the Studio was **put back as it was**".into(),
+        );
         return say("app", &format!("The change did not pass the tests or the build, {back}. Details:\n```\n{e}\n```"));
     }
     say("Assistant", if r.text.is_empty() { "Done." } else { tail(&r.text, 2500) });

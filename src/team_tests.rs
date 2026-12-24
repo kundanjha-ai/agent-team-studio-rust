@@ -154,9 +154,12 @@ pub fn start(team_id: i64) -> Res<()> {
         lock(&STOP).remove(&team_id);
         ex("INSERT INTO test_runs(team_id,started,version,status) VALUES(?,?,?,'running')", (team_id, now(), version(team_id)))
     };
-    spawn(move || run(team_id, rid), move |e| {
-        let _ = guarded(|| ended(rid, &format!("Error: {e}")));
-    });
+    spawn(
+        move || run(team_id, rid),
+        move |e| {
+            let _ = guarded(|| ended(rid, &format!("Error: {e}")));
+        },
+    );
     Ok(())
 }
 

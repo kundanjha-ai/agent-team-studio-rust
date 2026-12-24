@@ -10,7 +10,13 @@ const CHOSEN_AT_ONCE: &str = "Select. Shift+click selects all in between";
 
 /// The box that selects a waiting task. The card around it needs data-pick (see pick_attr).
 fn pick_box(x: &Row) -> Html {
-    when(together::pickable(x), || h!(r#"<button type="button" class="pickbox" data-pickbox role="checkbox" aria-checked="false" aria-label="Select #{}" title="{}">check_box_outline_blank</button>"#, x.id(), CHOSEN_AT_ONCE))
+    when(together::pickable(x), || {
+        h!(
+            r#"<button type="button" class="pickbox" data-pickbox role="checkbox" aria-checked="false" aria-label="Select #{}" title="{}">check_box_outline_blank</button>"#,
+            x.id(),
+            CHOSEN_AT_ONCE
+        )
+    })
 }
 fn pick_attr(x: &Row) -> Html {
     when(together::pickable(x), || h!(r#" data-pick="{}""#, x.id()))
@@ -20,10 +26,15 @@ fn pick_attr(x: &Row) -> Html {
 pub fn pick_bar(tid: i64) -> Html {
     h!(
         r##"<div class="pickbar" data-pickbar="auto" hidden><span class="b no-shrink" data-n="# selected"></span>{}{}{}</div>"##,
-        menu("assign", btn("Assign to", "person").cls("outline grey small"), each(T::names(db::get_team(tid).s("path")), |n| {
-            item(&db::labelled(tid, &n), "").a("data-picks", "").post(format!("/do/task/assign?team={tid}&to={}", quote(&n, ""))).into_html()
-        })),
-        btn("Run", "play_arrow").cls("small").a("data-picks", "").a("data-many", "Run together").a("data-one", "Run").dlg(format!("/dlg/task/run?team={tid}")), ibtn("close", "Clear the selection").js("unpick")
+        menu(
+            "assign",
+            btn("Assign to", "person").cls("outline grey small"),
+            each(T::names(db::get_team(tid).s("path")), |n| {
+                item(&db::labelled(tid, &n), "").a("data-picks", "").post(format!("/do/task/assign?team={tid}&to={}", quote(&n, ""))).into_html()
+            })
+        ),
+        btn("Run", "play_arrow").cls("small").a("data-picks", "").a("data-many", "Run together").a("data-one", "Run").dlg(format!("/dlg/task/run?team={tid}")),
+        ibtn("close", "Clear the selection").js("unpick")
     )
 }
 
@@ -46,20 +57,32 @@ pub fn card(tid: i64, x: &Row, flow: &str) -> Html {
     let actions = h!(
         "{}{}{}{}{}{}",
         item("Edit", "").dlg(format!("/dlg/task/edit/{id}")),
-        each(COLS.iter().filter(|(k, _)| *k != st && *k != "stopped"), |(k, l)| item(&format!("Move to {l}"), "").post(format!("/do/task/status/{id}/{k}")).into_html()),
+        each(COLS.iter().filter(|(k, _)| *k != st && *k != "stopped"), |(k, l)| item(&format!("Move to {l}"), "")
+            .post(format!("/do/task/status/{id}/{k}"))
+            .into_html()),
         when(!x.s("merged").is_empty() && st == "todo", || item("Run separately", "").post(format!("/do/task/split/{id}")).into_html()),
         when(pausable(x), || item(pause, "").post(&pause_to).into_html()),
-        item("Cancel task", "").dlg(format!("/dlg/task/cancel/{id}")), item("Delete task", "").dlg(format!("/dlg/task/delete/{id}"))
+        item("Cancel task", "").dlg(format!("/dlg/task/cancel/{id}")),
+        item("Delete task", "").dlg(format!("/dlg/task/delete/{id}"))
     );
     let who = db::display(tid, x.s("owner"));
     h!(
         r#"<div class="tcard" style="border-left:3px solid {}" data-go="/task/{}"{}><div class="row nw">{}<span class="mono muted t11">#{}</span>{}{}<span class="ml" title="Priority: {}">{}</span>{}</div>{}<div class="title" title="{}">{}</div>{}{}{}{}
 <div class="row nw hr" style="padding-top:8px">{}<span class="tx2 t12 trunc sp">{}</span>{}{}</div>{}</div>"#,
-        color(st), id, pick_attr(x), pick_box(x), id,
+        color(st),
+        id,
+        pick_attr(x),
+        pick_box(x),
+        id,
         when(!label.is_empty(), || h!(
-            r#"<span class="tag" style="max-width:110px;{}"><span class="trunc">{}</span></span>"#, if x.s("jira_key").is_empty() { "background:#3A3214;color:#F2D06F" } else { "background:#13313F;color:#6FD0F2" }, label
+            r#"<span class="tag" style="max-width:110px;{}"><span class="trunc">{}</span></span>"#,
+            if x.s("jira_key").is_empty() { "background:#3A3214;color:#F2D06F" } else { "background:#13313F;color:#6FD0F2" },
+            label
         )),
-        status_badge(x), x.s("priority"), icon(pi, 16, pc), menu(&format!("c{id}"), ibtn("more_horiz", "More").cls("small"), actions),
+        status_badge(x),
+        x.s("priority"),
+        icon(pi, 16, pc),
+        menu(&format!("c{id}"), ibtn("more_horiz", "More").cls("small"), actions),
         when(["project", "hire"].contains(&x.s("kind")) || x.i("parent") > 0, || h!(
             r#"<div class="row nw">{}{}</div>"#,
             match x.s("kind") {
@@ -69,13 +92,17 @@ pub fn card(tid: i64, x: &Row, flow: &str) -> Html {
             },
             when(x.i("parent") > 0, || h!(r#"<span class="muted t11">↳ part of #{}</span>"#, x.i("parent")))
         )),
-        x.s("title"), x.s("title"),
+        x.s("title"),
+        x.s("title"),
         when(x.i("merged") > 0 || !with.is_empty(), || h!(
-            r#"<div class="t11" style="color:#A9B1FF">{}</div>"#, if x.i("merged") > 0 { format!("Done together with #{}", x.i("merged")) } else { format!("Also does {}", with.join(", ")) }
+            r#"<div class="t11" style="color:#A9B1FF">{}</div>"#,
+            if x.i("merged") > 0 { format!("Done together with #{}", x.i("merged")) } else { format!("Also does {}", with.join(", ")) }
         )),
         when(n > 0, || h!(r#"<div class="row nw">{}<span class="muted t11">{}/{}</span></div>"#, bar((100 * d / n.max(1)) as i64, 4, "#6E7BFF"), d, n)),
         when(st == "needs_you" && !x.s("reason").is_empty(), || h!(
-            r#"<div class="t12 warn">{}</div>{}"#, head(x.s("reason"), 110), when(has_hints(x), || h!(r#"<div class="t11" style="color:#AAB4FF">💡 suggestions</div>"#))
+            r#"<div class="t12 warn">{}</div>{}"#,
+            head(x.s("reason"), 110),
+            when(has_hints(x), || h!(r#"<div class="t11" style="color:#AAB4FF">💡 suggestions</div>"#))
         )),
         when(st != "todo" || work::used(&[id]) > 0, || token_label(&[id], ["running", "review"].contains(&st))),
         if x.s("owner").is_empty() {
@@ -85,8 +112,15 @@ pub fn card(tid: i64, x: &Row, flow: &str) -> Html {
         },
         if who.is_empty() { "Anyone" } else { &who },
         when(!x.s("workdir").is_empty(), || h!(r#"<span title="{}">{}</span>"#, x.s("workdir"), icon("folder", 14, "#8B94A3"))),
-        if x.s("due").is_empty() { h!(r#"<span class="muted t11">{}</span>"#, ago(x.f("created"))) } else { h!(r#"<span class="warn t11" title="Due {}">{}</span>"#, x.s("due"), tail_of(x.s("due"))) },
-        when(st == "done" && !["", "agents"].contains(&flow), || btn("Approve", "check").cls("flat small teal start").post(format!("/do/task/ok/{id}")).into_html())
+        if x.s("due").is_empty() {
+            h!(r#"<span class="muted t11">{}</span>"#, ago(x.f("created")))
+        } else {
+            h!(r#"<span class="warn t11" title="Due {}">{}</span>"#, x.s("due"), tail_of(x.s("due")))
+        },
+        when(st == "done" && !["", "agents"].contains(&flow), || btn("Approve", "check")
+            .cls("flat small teal start")
+            .post(format!("/do/task/ok/{id}"))
+            .into_html())
     )
 }
 
@@ -102,11 +136,16 @@ pub fn chip(x: &Row) -> Html {
     let (pause, pause_to) = pause_url(x);
     h!(
         r#"<details class="lchip" data-k="chip{}" style="border-left-color:{}"><summary><span class="t grow"><span class="mono muted t11">#{}</span> {}</span>{}</summary><div class="col g4 mt8">{}{}{}<div class="row g4"><span class="mono muted t11 sp">{}</span>{}{}</div></div></details>"#,
-        x.id(), color(x.s("status")), x.id(), x.s("title"), status_badge(x),
+        x.id(),
+        color(x.s("status")),
+        x.id(),
+        x.s("title"),
+        status_badge(x),
         when(!x.s("done_when").is_empty(), || h!(r#"<div class="tx2 t11">Done when: {}</div>"#, x.s("done_when"))),
         when(x.s("status") == "needs_you" && !x.s("reason").is_empty(), || h!(r#"<div class="warn t11">{}</div>"#, head(x.s("reason"), 220))),
         each(last, |l| h!(r#"<div class="muted t11 any">{} · {}</div>"#, stamp_at(l.f("ts"), "%H:%M"), head(&l.s("text").replace(['*', '`'], ""), 200))),
-        if tok > 0 { format!("{} tokens", fmt(tok)) } else { "No tokens yet".into() }, when(pausable(x), || btn(pause, "").cls("flat small amber").post(&pause_to).into_html()),
+        if tok > 0 { format!("{} tokens", fmt(tok)) } else { "No tokens yet".into() },
+        when(pausable(x), || btn(pause, "").cls("flat small amber").post(&pause_to).into_html()),
         btn("Open", "open_in_new").cls("flat small").go(format!("/task/{}", x.id()))
     )
 }
@@ -136,7 +175,10 @@ pub fn page(tid: i64, r: &Form) -> Res<Reply> {
         .collect();
     let count = |l: &[&str]| data.iter().filter(|x| l.contains(&x.label)).count();
     let keep = |x: &&Line| {
-        let hay = ["id", "title", "workdir", "jira_key", "description"].map(|k| x.r.0.get(k).map_or(String::new(), |v| v.as_str().map_or(v.to_string(), str::to_string))).join(" ").to_lowercase();
+        let hay = ["id", "title", "workdir", "jira_key", "description"]
+            .map(|k| x.r.0.get(k).map_or(String::new(), |v| v.as_str().map_or(v.to_string(), str::to_string)))
+            .join(" ")
+            .to_lowercase();
         (match filter {
             "Done" | "Needs you" => x.label == filter,
             "Open" => x.label != "Done",
@@ -146,27 +188,44 @@ pub fn page(tid: i64, r: &Form) -> Res<Reply> {
     let shown: Vec<&Line> = data.iter().filter(keep).collect();
     let cur = shown.iter().find(|x| x.r.id() == r.i("sel")).or(shown.first());
     let kpis = [
-        ("Given", data.len(), "#6E7BFF"), ("In progress", count(&["In progress", "Lead is planning"]), "#7FB0FF"), ("Needs you", count(&["Needs you"]), "#FFB547"), ("Done", count(&["Done"]), "#3DD68C"),
-        ("Stopped", count(&["Stopped"]), "#FF6B6B"), ("Not started", count(&["Waiting to start"]), "#B8C0CC"),
+        ("Given", data.len(), "#6E7BFF"),
+        ("In progress", count(&["In progress", "Lead is planning"]), "#7FB0FF"),
+        ("Needs you", count(&["Needs you"]), "#FFB547"),
+        ("Done", count(&["Done"]), "#3DD68C"),
+        ("Stopped", count(&["Stopped"]), "#FF6B6B"),
+        ("Not started", count(&["Waiting to start"]), "#B8C0CC"),
     ];
     let exporting = r.on("export");
     let export = || {
         let text = work::report(tid, from, subs);
         let file = |kind: &str| format!("/file/report/{tid}/{kind}?period={}&subs={}", quote(period, ""), i64::from(subs));
-        let save = |label: &str, ic: &str, kind: &str| h!(r#"<a class="btn outline grey w100" download href="{}">{}{}</a>"#, file(kind), icon(ic, 20, ""), label);
+        let save =
+            |label: &str, ic: &str, kind: &str| h!(r#"<a class="btn outline grey w100" download href="{}">{}{}</a>"#, file(kind), icon(ic, 20, ""), label);
         h!(
             r#"<div class="panel row g16 p16 top" style="border-color:#3A4380"><div class="col" style="flex:999 1 520px"><div class="eyebrow">Message for Teams · {}</div><pre class="mono t12 pre any sel" style="margin:0;padding:12px 14px;border-radius:8px;background:#0B0E13;border:1px solid #1E242E;max-height:360px;overflow:auto">{}</pre></div>
 <div class="col" style="flex:1 1 220px">{}{}{}{}{}</div></div>"#,
-            period, text, eyebrow("Send or save"), btn("Copy for Teams", "content_copy").cls("w100").copy(&text, "Report"), save("Download .md (report)", "description", "md"), save("Download .csv (Excel)", "table_view", "csv"),
+            period,
+            text,
+            eyebrow("Send or save"),
+            btn("Copy for Teams", "content_copy").cls("w100").copy(&text, "Report"),
+            save("Download .md (report)", "description", "md"),
+            save("Download .csv (Excel)", "table_view", "csv"),
             check("subs", "Include subtasks", subs).q("subs")
         )
     };
     let top = h!(
         r#"<div class="col g16"><div class="row g12"><div class="col g0 sp"><div class="b t18">Tasks</div><div class="muted t13">Everything you gave the team, how far each one is, and what came out of it</div></div>{}{}{}</div>
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px">{}</div>{}</div>"#,
-        seg("period", &PERIODS.map(|p| (p, p)), period), btn("Export report", "download").cls("outline grey").q(format!("export={}", if exporting { "" } else { "1" })),
+        seg("period", &PERIODS.map(|p| (p, p)), period),
+        btn("Export report", "download").cls("outline grey").q(format!("export={}", if exporting { "" } else { "1" })),
         btn("New task", "add").dlg(format!("/dlg/task/new?team={tid}")),
-        each(kpis, |(l, n, c)| h!(r#"<div class="panel col g4" style="padding:12px 14px"><div class="row nw">{}<span class="muted t12">{}</span></div><div class="b t24" style="color:{}">{}</div></div>"#, dot(c), l, c, n)),
+        each(kpis, |(l, n, c)| h!(
+            r#"<div class="panel col g4" style="padding:12px 14px"><div class="row nw">{}<span class="muted t12">{}</span></div><div class="b t24" style="color:{}">{}</div></div>"#,
+            dot(c),
+            l,
+            c,
+            n
+        )),
         when(exporting, export)
     );
     let chips = [("All", data.len()), ("Open", data.len() - count(&["Done"])), ("Needs you", count(&["Needs you"])), ("Done", count(&["Done"]))];
@@ -176,8 +235,19 @@ pub fn page(tid: i64, r: &Form) -> Res<Reply> {
         h!(
             r#"<div class="link hov" style="user-select:none;{};padding:12px 16px;border-bottom:1px solid #1A1F28;{}" data-q="sel={}"{}><div class="row nw g4">{}<span class="mono t12" style="color:#A9B1FF">#{}</span></div>
 <div class="col g0"><div class="sb t13 trunc">{}</div><div class="muted t12 trunc">{}</div></div><span class="mono tx2 t11 trunc">{}</span><div>{}</div><div class="row nw">{}<span class="muted t11">{} of {}</span></div>{}<span class="muted t12">{}</span></div>"#,
-            GRID, if on { "background:#161C2B" } else { "" }, r.id(), pick_attr(r), pick_box(r), r.id(), title_of(r), work::result_line(r),
-            if r.s("workdir").is_empty() { "—".into() } else { name_of(r.s("workdir")) }, rollup_tag(x.label), bar((100 * x.d / x.n.max(1)) as i64, 6, "#6E7BFF"), x.d, x.n,
+            GRID,
+            if on { "background:#161C2B" } else { "" },
+            r.id(),
+            pick_attr(r),
+            pick_box(r),
+            r.id(),
+            title_of(r),
+            work::result_line(r),
+            if r.s("workdir").is_empty() { "—".into() } else { name_of(r.s("workdir")) },
+            rollup_tag(x.label),
+            bar((100 * x.d / x.n.max(1)) as i64, 6, "#6E7BFF"),
+            x.d,
+            x.n,
             if r.i("merged") > 0 {
                 h!(r#"<span class="muted t11" title="Done in the same run">in #{}</span>"#, r.i("merged"))
             } else {
@@ -195,27 +265,76 @@ pub fn page(tid: i64, r: &Form) -> Res<Reply> {
         h!(
             r#"<div class="row"><span class="mono t12" style="color:#A9B1FF">#{}</span>{}<a class="t12 ml" href="/task/{}">Open task ↗</a></div><div class="b" style="font-size:17px;line-height:1.35">{}</div>{}
 <div class="t13" style="display:grid;grid-template-columns:80px minmax(0,1fr);gap:8px 12px">{}{}{}{}</div>{}{}{}<div class="row nw">{}{}</div>"#,
-            r.id(), rollup_tag(x.label), r.id(), title_of(r),
-            when(!r.s("description").is_empty(), || h!(r#"<div class="tx2 t13 pre any">{}</div>"#, head(&images::hide(r.s("description"), "(image: open the task to see it)"), 600))),
-            row("Folder", if r.s("workdir").is_empty() { t.s("path") } else { r.s("workdir") }), row("From", &origin_label(r)), row("Given", &stamp_at(r.f("created"), "%a %d %b, %H:%M")),
+            r.id(),
+            rollup_tag(x.label),
+            r.id(),
+            title_of(r),
+            when(!r.s("description").is_empty(), || h!(
+                r#"<div class="tx2 t13 pre any">{}</div>"#,
+                head(&images::hide(r.s("description"), "(image: open the task to see it)"), 600)
+            )),
+            row("Folder", if r.s("workdir").is_empty() { t.s("path") } else { r.s("workdir") }),
+            row("From", &origin_label(r)),
+            row("Given", &stamp_at(r.f("created"), "%a %d %b, %H:%M")),
             row("Progress", &format!("{} of {} tasks done", x.d, x.n)),
-            when(!res.is_empty(), || h!(r#"<div class="eyebrow">Result</div><div class="t13 any" style="padding:10px 12px;border-radius:8px;background:#0F1319;border:1px solid #1E242E">{}</div>"#, res)),
-            eyebrow(if !fam.is_empty() { "Tasks the lead made from it" } else if x.label == "Done" { "No subtasks (the task ran on its own)" } else { "No subtasks yet" }), family_rows(tid, &fam),
-            btn("Copy summary", "content_copy").cls("outline grey grow").copy(&sum.join("\n"), "Summary"), btn("Open task", "").cls("grow").go(format!("/task/{}", r.id()))
+            when(!res.is_empty(), || h!(
+                r#"<div class="eyebrow">Result</div><div class="t13 any" style="padding:10px 12px;border-radius:8px;background:#0F1319;border:1px solid #1E242E">{}</div>"#,
+                res
+            )),
+            eyebrow(if !fam.is_empty() {
+                "Tasks the lead made from it"
+            } else if x.label == "Done" {
+                "No subtasks (the task ran on its own)"
+            } else {
+                "No subtasks yet"
+            }),
+            family_rows(tid, &fam),
+            btn("Copy summary", "content_copy").cls("outline grey grow").copy(&sum.join("\n"), "Summary"),
+            btn("Open task", "").cls("grow").go(format!("/task/{}", r.id()))
         )
     };
-    full(&format!("Tasks · {}", t.s("name")), &format!("team{tid}"), 3, h!(
-        r#"{}<div class="fill scroll" data-keep="tasks"><div class="col g16" style="padding:20px 24px">{}<div class="row g16 top"><div class="panel x-scroll" style="flex:999 1 860px;min-width:0"><div class="row" style="padding:12px 14px;border-bottom:1px solid #1E242E">{}<span class="sp"></span>{}</div>{}</div>
+    full(
+        &format!("Tasks · {}", t.s("name")),
+        &format!("team{tid}"),
+        3,
+        h!(
+            r#"{}<div class="fill scroll" data-keep="tasks"><div class="col g16" style="padding:20px 24px">{}<div class="row g16 top"><div class="panel x-scroll" style="flex:999 1 860px;min-width:0"><div class="row" style="padding:12px 14px;border-bottom:1px solid #1E242E">{}<span class="sp"></span>{}</div>{}</div>
 {}</div></div></div>{}"#,
-        team::head(tid, "Tasks"), live("t-top", top),
-        live("t-chips", h!(r#"<div class="row">{}</div>"#, each(chips, |(l, n)| btn(&format!("{l}  {n}"), "").cls(if filter == l { "small" } else { "outline dim small" }).sty("border-radius:14px").q(format!("filter={l}")).into_html()))),
-        input("q", "", r.s("q")).ph("Search title, folder, Jira…").a("aria-label", "Search").sty("width:224px").q("q"),
-        live("t-list", h!(
-            r#"<div style="{};padding:8px 16px;border-bottom:1px solid #1E242E">{}</div>{}{}"#, GRID, each(["Task", "Title", "Folder", "Status", "Progress", "Tokens", "Given"], eyebrow),
-            when(shown.is_empty(), || h!(r#"<div class="muted" style="padding:24px 16px">No tasks here. Press New task, or pick a longer period.</div>"#)), each(&shown, line)
-        )),
-        super::lively("t-details", "panel col g12 p16", "flex:1 1 380px", cur.map_or_else(|| h!(r#"<div class="muted">Pick a task to see its progress and result.</div>"#), details)), pick_bar(tid)
-    ))
+            team::head(tid, "Tasks"),
+            live("t-top", top),
+            live(
+                "t-chips",
+                h!(
+                    r#"<div class="row">{}</div>"#,
+                    each(chips, |(l, n)| btn(&format!("{l}  {n}"), "")
+                        .cls(if filter == l { "small" } else { "outline dim small" })
+                        .sty("border-radius:14px")
+                        .q(format!("filter={l}"))
+                        .into_html())
+                )
+            ),
+            input("q", "", r.s("q")).ph("Search title, folder, Jira…").a("aria-label", "Search").sty("width:224px").q("q"),
+            live(
+                "t-list",
+                h!(
+                    r#"<div style="{};padding:8px 16px;border-bottom:1px solid #1E242E">{}</div>{}{}"#,
+                    GRID,
+                    each(["Task", "Title", "Folder", "Status", "Progress", "Tokens", "Given"], eyebrow),
+                    when(shown.is_empty(), || h!(
+                        r#"<div class="muted" style="padding:24px 16px">No tasks here. Press New task, or pick a longer period.</div>"#
+                    )),
+                    each(&shown, line)
+                )
+            ),
+            super::lively(
+                "t-details",
+                "panel col g12 p16",
+                "flex:1 1 380px",
+                cur.map_or_else(|| h!(r#"<div class="muted">Pick a task to see its progress and result.</div>"#), details)
+            ),
+            pick_bar(tid)
+        ),
+    )
 }
 
 pub fn report_file(p: &[&str], r: &Form) -> Res<Reply> {
@@ -258,16 +377,26 @@ fn run_dlg(tid: i64, ids: &[i64]) -> Res<Reply> {
             if !p.error.is_empty() {
                 h!(r#"<div class="t14 warn any">The check didn't work: {}</div>"#, p.error)
             } else {
-                when(p.groups.is_empty() && p.order.is_empty() && p.owners.is_empty(), || h!(r#"<div class="t14">No overlap found. The tasks run separately.</div>"#))
+                when(p.groups.is_empty() && p.order.is_empty() && p.owners.is_empty(), || {
+                    h!(r#"<div class="t14">No overlap found. The tasks run separately.</div>"#)
+                })
             },
             each(p.groups.iter().enumerate(), |(i, (ts, owner, why))| h!(
                 r#"<div class="panel col g4 p12">{}{}<div class="muted t12" style="padding-left:28px">{}</div></div>"#,
-                check("group", &format!("Do these {} in one run{}", ts.len(), if owner.is_empty() { String::new() } else { format!(", by {}", db::display(tid, owner)) }), true).value(&i.to_string()),
-                each(ts, |i| h!(r#"<div class="t14 trunc" style="padding-left:28px">{}</div>"#, name(*i))), why
+                check(
+                    "group",
+                    &format!("Do these {} in one run{}", ts.len(), if owner.is_empty() { String::new() } else { format!(", by {}", db::display(tid, owner)) }),
+                    true
+                )
+                .value(&i.to_string()),
+                each(ts, |i| h!(r#"<div class="t14 trunc" style="padding-left:28px">{}</div>"#, name(*i))),
+                why
             )),
             each(&p.order, |(a, b, why)| h!(r#"<div class="t14">#{} first, then #{}: {}</div>"#, *a, *b, why)),
             each(&p.owners, |(i, who)| h!(r#"<div class="t14">#{} goes straight to {}, without a separate planning run.</div>"#, *i, db::display(tid, who))),
-            when(!p.groups.is_empty(), || small("Each task still gets its own result. Untick a group to run its tasks separately.")), btn("Run", "play_arrow").post(to("go")), cancel
+            when(!p.groups.is_empty(), || small("Each task still gets its own result. Untick a group to run its tasks separately.")),
+            btn("Run", "play_arrow").post(to("go")),
+            cancel
         ),
         None => {
             let also: Vec<String> = together::needed(&ids).iter().filter(|i| !ids.contains(i)).map(|i| format!("#{i}")).collect();
@@ -277,13 +406,24 @@ fn run_dlg(tid: i64, ids: &[i64]) -> Res<Reply> {
                 r#"{}{}<div class="muted t12">{}{}</div>{}<div class="row">{}{}{}</div>"#,
                 each(&ids, |i| h!(r#"<div class="t14 trunc">{}</div>"#, name(*i))),
                 when(!also.is_empty(), || h!(r#"<div class="t14 warn">These run too, because the ones you chose need them: {}</div>"#, also.join(", "))),
-                if team.on("running") { "" } else { "Only these tasks run. The team stays paused. " }, if avg > 0 { format!("One task of this team used about {} tokens on average.", fmt(avg)) } else { String::new() },
-                when(many, || small("Check overlap finds tasks that share work, so the same thing isn't done twice. The check itself uses about 5–15K tokens, so it pays off when the tasks are related.")),
-                when(many, || btn("Check overlap first", "hub").post(to("check")).into_html()), btn(if many { "Run as they are" } else { "Run" }, "").cls(if many { "outline" } else { "" }).post(to("go")), cancel
+                if team.on("running") { "" } else { "Only these tasks run. The team stays paused. " },
+                if avg > 0 { format!("One task of this team used about {} tokens on average.", fmt(avg)) } else { String::new() },
+                when(many, || small(
+                    "Check overlap finds tasks that share work, so the same thing isn't done twice. The check itself uses about 5–15K tokens, so it pays off when the tasks are related."
+                )),
+                when(many, || btn("Check overlap first", "hub").post(to("check")).into_html()),
+                btn(if many { "Run as they are" } else { "Run" }, "").cls(if many { "outline" } else { "" }).post(to("go")),
+                cancel
             )
         }
     };
-    dialog_with("data-closing", &format!("/do/task/uncheck?team={tid}"), 700, 1, h!("<h2>Run {} task{}</h2>{}", ids.len(), s(ids.len()), live("run", h!(r#"<div class="col g12">{}</div>"#, body))))
+    dialog_with(
+        "data-closing",
+        &format!("/do/task/uncheck?team={tid}"),
+        700,
+        1,
+        h!("<h2>Run {} task{}</h2>{}", ids.len(), s(ids.len()), live("run", h!(r#"<div class="col g12">{}</div>"#, body))),
+    )
 }
 
 fn prios(value: &str) -> W {
@@ -297,7 +437,9 @@ fn task_dlg(tid: i64, x: Option<Row>) -> Res<Reply> {
     let x = x.unwrap_or_default();
     let others: Vec<(String, String)> =
         db::q("SELECT id, title FROM tasks WHERE team_id=? AND status NOT IN ('cancelled','done','approved') AND id!=? ORDER BY id DESC LIMIT 100", [tid, id])
-            .iter().map(|o| (o.id().to_string(), format!("#{} {}", o.id(), head(o.s("title"), 50)))).collect();
+            .iter()
+            .map(|o| (o.id().to_string(), format!("#{} {}", o.id(), head(o.s("title"), 50))))
+            .collect();
     let deps: Vec<String> = db::q("SELECT depends_on FROM deps WHERE task_id=?", [id]).iter().map(|d| d.i("depends_on").to_string()).collect();
     let mut who = vec![];
     if new {
@@ -307,31 +449,57 @@ fn task_dlg(tid: i64, x: Option<Row>) -> Res<Reply> {
     who.extend(T::names(t.s("path")).into_iter().map(|n| (n.clone(), db::labelled(tid, &n))));
     let owner = if new { PLAN } else { who.iter().find(|w| w.0 == x.s("owner")).map_or("", |w| w.0.as_str()) };
     let jira = db::tools(tid).contains("jira") || !x.s("jira_key").is_empty();
-    dialog(700, 0, h!(
-        r#"<h2>{}</h2>{}<div class="row nw">{}{}{}</div>{}{}{}{}<div class="row right">{}{}</div>"#,
-        if new { "Create task".to_string() } else { format!("Edit task #{id}") }, input("title", "Title", x.s("title")).ph("e.g. Add CSV export to the report page").a("autofocus", ""),
-        select("owner", "Assignee", &who, owner).sty("flex:2"), prios(x.s("priority")).sty("flex:1"), input("due", "Due date", x.s("due")).a("type", "date").sty("flex:1"),
-        folder_field("Source code folder (optional)", x.s("workdir")), // never pre-filled for a new task: an old folder silently misled the lead
-        area("description", "What should be done", x.s("description")).ph("Details, formats, examples. e.g. the format is fw_ver_km_1_2_1_esp_5_0_4"), pics(&tid.to_string()),
-        fold("more", !new, h!(r#"<span class="muted">More options: how to check it's done, labels, waits for</span>"#), h!(
-            r#"<div class="col g12">{}<div class="row nw">{}{}</div>{}</div>"#,
-            input("done_when", "How to check it's done (optional)", x.s("done_when")).ph("e.g. build passes and the CMS shows the new version"), input("labels", "Labels (comma separated)", x.s("labels")).cls("grow"),
-            when(jira, || input("jira_key", "Jira issue key (optional)", x.s("jira_key")).ph("e.g. FW-123").cls("grow").into_html()), multi("waits", "Waits for (other tasks)", &others, &deps)
-        )),
-        btn("Cancel", "").flat().js("close"), btn(if new { "Create" } else { "Save" }, "").post(if new { format!("/do/task/new?team={tid}") } else { format!("/do/task/save/{id}") })
-    ))
+    dialog(
+        700,
+        0,
+        h!(
+            r#"<h2>{}</h2>{}<div class="row nw">{}{}{}</div>{}{}{}{}<div class="row right">{}{}</div>"#,
+            if new { "Create task".to_string() } else { format!("Edit task #{id}") },
+            input("title", "Title", x.s("title")).ph("e.g. Add CSV export to the report page").a("autofocus", ""),
+            select("owner", "Assignee", &who, owner).sty("flex:2"),
+            prios(x.s("priority")).sty("flex:1"),
+            input("due", "Due date", x.s("due")).a("type", "date").sty("flex:1"),
+            folder_field("Source code folder (optional)", x.s("workdir")), // never pre-filled for a new task: an old folder silently misled the lead
+            area("description", "What should be done", x.s("description")).ph("Details, formats, examples. e.g. the format is fw_ver_km_1_2_1_esp_5_0_4"),
+            pics(&tid.to_string()),
+            fold(
+                "more",
+                !new,
+                h!(r#"<span class="muted">More options: how to check it's done, labels, waits for</span>"#),
+                h!(
+                    r#"<div class="col g12">{}<div class="row nw">{}{}</div>{}</div>"#,
+                    input("done_when", "How to check it's done (optional)", x.s("done_when")).ph("e.g. build passes and the CMS shows the new version"),
+                    input("labels", "Labels (comma separated)", x.s("labels")).cls("grow"),
+                    when(jira, || input("jira_key", "Jira issue key (optional)", x.s("jira_key")).ph("e.g. FW-123").cls("grow").into_html()),
+                    multi("waits", "Waits for (other tasks)", &others, &deps)
+                )
+            ),
+            btn("Cancel", "").flat().js("close"),
+            btn(if new { "Create" } else { "Save" }, "").post(if new { format!("/do/task/new?team={tid}") } else { format!("/do/task/save/{id}") })
+        ),
+    )
 }
 
 fn project_dlg(tid: i64) -> Res<Reply> {
     there("teams", tid)?;
     let last = db::one("SELECT workdir FROM tasks WHERE team_id=? AND workdir!='' ORDER BY id DESC LIMIT 1", [tid]).unwrap_or_default();
-    dialog(700, 0, h!(
-        r#"<h2>New project</h2><div class="muted t13">The lead plans it like a project lead: acceptance criteria, risks, test cases, then tasks and subtasks for your teammates. If the team is too small, the lead asks you before adding anyone.</div>
+    dialog(
+        700,
+        0,
+        h!(
+            r#"<h2>New project</h2><div class="muted t13">The lead plans it like a project lead: acceptance criteria, risks, test cases, then tasks and subtasks for your teammates. If the team is too small, the lead asks you before adding anyone.</div>
 {}{}{}{}<div class="row nw">{}{}</div><div class="t12 warn">Planning uses the lead once (roughly 10–30K tokens); the work itself starts when the team is running.</div><div class="row right">{}{}</div>"#,
-        input("title", "Project name", "").ph("e.g. OTA update over Wi-Fi").a("autofocus", ""), area("description", "What should be built? Requirements, constraints, how you'll judge it", "").ph("The more precise, the better the plan and the test cases."), pics(&tid.to_string()),
-        folder_field("Source code folder", last.s("workdir")), prios("").cls("grow"), input("due", "Due date", "").a("type", "date").cls("grow"), btn("Cancel", "").flat().js("close"),
-        btn("Create project", "account_tree").post(format!("/do/task/project?team={tid}"))
-    ))
+            input("title", "Project name", "").ph("e.g. OTA update over Wi-Fi").a("autofocus", ""),
+            area("description", "What should be built? Requirements, constraints, how you'll judge it", "")
+                .ph("The more precise, the better the plan and the test cases."),
+            pics(&tid.to_string()),
+            folder_field("Source code folder", last.s("workdir")),
+            prios("").cls("grow"),
+            input("due", "Due date", "").a("type", "date").cls("grow"),
+            btn("Cancel", "").flat().js("close"),
+            btn("Create project", "account_tree").post(format!("/do/task/project?team={tid}"))
+        ),
+    )
 }
 
 pub fn dlg(p: &[&str], r: &Form) -> Res<Reply> {
@@ -350,9 +518,11 @@ pub fn dlg(p: &[&str], r: &Form) -> Res<Reply> {
                 &format!("Cancel task #{}?", x.id()),
                 h!(
                     r#"<div class="tx2">{}</div><div class="muted t14">Its agent is stopped now{}. It stays in the list as cancelled; commits already on its branch stay. To stop it for now and go on later, use Pause instead.</div>"#,
-                    title_of(&x), if n > 0 { format!(", and the {n} unfinished task(s) made from it are cancelled too") } else { String::new() }
+                    title_of(&x),
+                    if n > 0 { format!(", and the {n} unfinished task(s) made from it are cancelled too") } else { String::new() }
                 ),
-                btn("Cancel task", "block").cls("red").post(format!("/do/task/cancel/{}", x.id())), "Keep it",
+                btn("Cancel task", "block").cls("red").post(format!("/do/task/cancel/{}", x.id())),
+                "Keep it",
             )
         }
         ["delete", id] => {
@@ -362,9 +532,11 @@ pub fn dlg(p: &[&str], r: &Form) -> Res<Reply> {
                 &format!("Delete task #{}?", x.id()),
                 h!(
                     r#"<div class="tx2">{}</div><div class="muted t14">It is stopped if running{}. This can't be undone. Files the agents already wrote stay on disk. To keep it in the list, use Cancel task instead.</div>"#,
-                    title_of(&x), if n > 0 { format!(", and the {n} task(s) made from it are deleted too") } else { String::new() }
+                    title_of(&x),
+                    if n > 0 { format!(", and the {n} task(s) made from it are deleted too") } else { String::new() }
                 ),
-                btn("Delete", "delete_outline").cls("red").post(format!("/do/task/delete/{}?back={}", x.id(), r.s("back"))), "Keep it",
+                btn("Delete", "delete_outline").cls("red").post(format!("/do/task/delete/{}?back={}", x.id(), r.s("back"))),
+                "Keep it",
             )
         }
         _ => task::dlg(p, r),
@@ -384,7 +556,16 @@ pub fn act(p: &[&str], r: &Form) -> Res<Do> {
             let deps: Vec<i64> = r.all("waits").iter().filter_map(|x| x.parse().ok()).collect();
             let key = r.s("jira_key").to_uppercase();
             let mut x = NewTask {
-                title, workdir: &workdir, description: &text, priority: r.s("priority"), due: r.s("due"), labels: r.s("labels"), jira_key: &key, deps: &deps, origin: "added by you", ..Default::default()
+                title,
+                workdir: &workdir,
+                description: &text,
+                priority: r.s("priority"),
+                due: r.s("due"),
+                labels: r.s("labels"),
+                jira_key: &key,
+                deps: &deps,
+                origin: "added by you",
+                ..Default::default()
             };
             if r.s("owner") == PLAN {
                 // the lead plans it: assigns one teammate, or splits it into subtasks
@@ -392,7 +573,11 @@ pub fn act(p: &[&str], r: &Form) -> Res<Do> {
                 x.description = &goal;
                 x.kind = "task";
                 work::start_planning(tid, x);
-                return Ok(d.close().ok(if t.on("running") { "Task created. The lead is planning who does it." } else { "Task created. The team is paused: the lead plans it when you press Start team." }));
+                return Ok(d.close().ok(if t.on("running") {
+                    "Task created. The lead is planning who does it."
+                } else {
+                    "Task created. The team is paused: the lead plans it when you press Start team."
+                }));
             }
             (x.owner, x.done_when) = (r.s("owner"), r.s("done_when"));
             db::add_task(tid, x);
@@ -404,7 +589,18 @@ pub fn act(p: &[&str], r: &Form) -> Res<Do> {
                 return Err("Give the project a name and describe it.".into());
             }
             let (workdir, text) = (good_folder(r)?, take(r, "description"));
-            let id = work::start_planning(tid, NewTask { title: r.s("title"), description: &text, kind: "project", workdir: &workdir, priority: r.s("priority"), due: r.s("due"), ..Default::default() });
+            let id = work::start_planning(
+                tid,
+                NewTask {
+                    title: r.s("title"),
+                    description: &text,
+                    kind: "project",
+                    workdir: &workdir,
+                    priority: r.s("priority"),
+                    due: r.s("due"),
+                    ..Default::default()
+                },
+            );
             Ok(d.go(format!("/task/{id}")))
         }
         ["save", id] => {
@@ -413,10 +609,20 @@ pub fn act(p: &[&str], r: &Form) -> Res<Do> {
                 return Err("Write a title first.".into());
             }
             let key = r.s("jira_key").to_uppercase();
-            db::set_task(id, &[
-                ("workdir", &good_folder(r)?), ("description", &take(r, "description")), ("priority", r.s("priority")), ("due", r.s("due")), ("labels", r.s("labels")), ("jira_key", &key), ("title", r.s("title")),
-                ("owner", r.s("owner")), ("done_when", r.s("done_when")),
-            ]);
+            db::set_task(
+                id,
+                &[
+                    ("workdir", &good_folder(r)?),
+                    ("description", &take(r, "description")),
+                    ("priority", r.s("priority")),
+                    ("due", r.s("due")),
+                    ("labels", r.s("labels")),
+                    ("jira_key", &key),
+                    ("title", r.s("title")),
+                    ("owner", r.s("owner")),
+                    ("done_when", r.s("done_when")),
+                ],
+            );
             db::ex("DELETE FROM deps WHERE task_id=?", [id]);
             r.all("waits").iter().filter_map(|x| x.parse().ok()).filter(|x| *x != id).for_each(|x| db::depend(id, x));
             Ok(d.close().ok("Saved"))
@@ -436,7 +642,12 @@ pub fn act(p: &[&str], r: &Form) -> Res<Do> {
             let ids = r.ids("ids");
             lock(&CHECKS).insert(tid, (ids.clone(), None));
             std::thread::spawn(move || {
-                let plan = guarded(|| together::analyse(tid, &ids)).unwrap_or_else(|error| together::Plan { groups: vec![], order: vec![], owners: Default::default(), error });
+                let plan = guarded(|| together::analyse(tid, &ids)).unwrap_or_else(|error| together::Plan {
+                    groups: vec![],
+                    order: vec![],
+                    owners: Default::default(),
+                    error,
+                });
                 if let Some(c) = lock(&CHECKS).get_mut(&tid).filter(|c| c.0 == ids) {
                     c.1 = Some(plan);
                 }

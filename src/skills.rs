@@ -309,7 +309,11 @@ pub fn defaults_for(name: &str, description: &str) -> Vec<&'static str> {
     let mut out = vec![];
     for (pat, names) in DEFAULTS {
         if re(pat).is_match(&text) {
-            names.iter().for_each(|n| if !out.contains(n) { out.push(*n) });
+            names.iter().for_each(|n| {
+                if !out.contains(n) {
+                    out.push(*n)
+                }
+            });
         }
     }
     out

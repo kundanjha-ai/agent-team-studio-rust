@@ -57,11 +57,7 @@ pub const TEMPLATES: [(&str, &str, &str); 10] = [
         "A finance assistant: prepare month-end MIS from Tally/Excel exports, reconcile, flag variances. Read-only on source data; never \
          makes payments.",
     ),
-    (
-        "Research & reports",
-        "science",
-        "A research team: one researches, one fact-checks sources, one writes a short weekly brief. Reusable every week.",
-    ),
+    ("Research & reports", "science", "A research team: one researches, one fact-checks sources, one writes a short weekly brief. Reusable every week."),
     (
         "Marketing / content",
         "campaign",
@@ -88,17 +84,8 @@ output_folders: the subfolders of the team folder, relative, where agents save t
 Never a source code, reference-docs or settings folder, and nothing outside the team folder.
 Keep the team as small as the job allows."#;
 
-const BUILD_TOOLS: [&str; 9] = [
-    "Read",
-    "Write",
-    "Edit",
-    "Glob",
-    "Grep",
-    "WebFetch",
-    "WebSearch",
-    "Bash(skillspector scan *)",
-    "PowerShell(skillspector scan *)",
-];
+const BUILD_TOOLS: [&str; 9] =
+    ["Read", "Write", "Edit", "Glob", "Grep", "WebFetch", "WebSearch", "Bash(skillspector scan *)", "PowerShell(skillspector scan *)"];
 
 const REWRITE: &str = "Rewrite a person's rough description of an AI agent team into a clear brief that an agent architect can
 turn into the best team. Keep every fact they gave (names, tools, accounts, folders, lengths, formats).
@@ -477,13 +464,58 @@ pub fn stop(id: i64) {
 // ---------- the validator of the Universal Agent Creator skill ----------
 
 const TOOLS: [&str; 31] = [
-    "Agent", "Task", "AskUserQuestion", "Bash", "PowerShell", "Edit", "Write", "Read", "Glob", "Grep", "NotebookEdit", "WebFetch", "WebSearch",
-    "Skill", "TodoWrite", "TaskCreate", "TaskGet", "TaskList", "TaskUpdate", "TaskStop", "SendMessage", "Monitor", "LSP", "EnterPlanMode",
-    "ExitPlanMode", "EnterWorktree", "CronCreate", "CronDelete", "CronList", "ToolSearch", "ListMcpResourcesTool",
+    "Agent",
+    "Task",
+    "AskUserQuestion",
+    "Bash",
+    "PowerShell",
+    "Edit",
+    "Write",
+    "Read",
+    "Glob",
+    "Grep",
+    "NotebookEdit",
+    "WebFetch",
+    "WebSearch",
+    "Skill",
+    "TodoWrite",
+    "TaskCreate",
+    "TaskGet",
+    "TaskList",
+    "TaskUpdate",
+    "TaskStop",
+    "SendMessage",
+    "Monitor",
+    "LSP",
+    "EnterPlanMode",
+    "ExitPlanMode",
+    "EnterWorktree",
+    "CronCreate",
+    "CronDelete",
+    "CronList",
+    "ToolSearch",
+    "ListMcpResourcesTool",
 ];
 const AGENT_KEYS: [&str; 19] = [
-    "name", "description", "tools", "disallowedTools", "model", "permissionMode", "skills", "mcpServers", "hooks", "memory", "maxTurns", "effort",
-    "isolation", "background", "color", "initialPrompt", "omitClaudeMd", "autoCompactWindow", "experimental",
+    "name",
+    "description",
+    "tools",
+    "disallowedTools",
+    "model",
+    "permissionMode",
+    "skills",
+    "mcpServers",
+    "hooks",
+    "memory",
+    "maxTurns",
+    "effort",
+    "isolation",
+    "background",
+    "color",
+    "initialPrompt",
+    "omitClaudeMd",
+    "autoCompactWindow",
+    "experimental",
 ];
 
 /// "Read, Bash(a, b)" -> its items; commas inside brackets don't split.
@@ -627,7 +659,11 @@ fn validator_and_folders() {
     let d = db::DATA_DIR.join("t-valid");
     let a = d.join(".claude").join("agents");
     let body = "x".repeat(250);
-    write(a.join("good.md"), format!("---\nname: good\ndescription: Reviews code for bugs when asked to review.\ntools: Read, Bash(git a, b), mcp__github__get_pr\n---\n{body}")).unwrap();
+    write(
+        a.join("good.md"),
+        format!("---\nname: good\ndescription: Reviews code for bugs when asked to review.\ntools: Read, Bash(git a, b), mcp__github__get_pr\n---\n{body}"),
+    )
+    .unwrap();
     write(a.join("bad.md"), "---\nname: Bad_Name\ndescription: short\ntools: Read, Hack\nskills: nope\n---\nhi").unwrap();
     write(a.join("writer.md"), format!("---\nname: writer\ndescription: Writes reports using reference-docs templates.\ntools: Read\n---\n{body}")).unwrap();
     write(d.join(".mcp.json"), r#"{"mcpServers":{"x":{"url":"http://a"}}}"#).unwrap();

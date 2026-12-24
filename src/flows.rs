@@ -152,19 +152,31 @@ pub fn team_diagram(tid: i64) -> Value {
         .arrow("You give the team a request", "you", "lead", BLUE, json!({"toLeft": true}))
         .light("The lead plans it: splits it into tasks and picks teammates", "lead");
     if !auto {
-        main = main
-            .arrow("The plan waits for your OK", "lead", "you", ORANGE, json!({"yOff": 12}))
-            .arrow("You approve the plan", "you", "lead", ORANGE, json!({"yOff": -12}));
+        main = main.arrow("The plan waits for your OK", "lead", "you", ORANGE, json!({"yOff": 12})).arrow(
+            "You approve the plan",
+            "you",
+            "lead",
+            ORANGE,
+            json!({"yOff": -12}),
+        );
     }
-    main = main
-        .arrow("Tasks go to the teammates, each on its own branch", "lead", "m0", BLUE, json!({"glow": "mates"}))
-        .arrow("A finished task goes to review", "m0", if many { "c0" } else { "review" }, PURPLE, json!({"glow": "review"}));
+    main = main.arrow("Tasks go to the teammates, each on its own branch", "lead", "m0", BLUE, json!({"glow": "mates"})).arrow(
+        "A finished task goes to review",
+        "m0",
+        if many { "c0" } else { "review" },
+        PURPLE,
+        json!({"glow": "review"}),
+    );
     for (i, (c, _)) in checks.iter().enumerate().skip(1) {
         main = main.light(&format!("{} checks it at the same time", kind(c)), &format!("c{i}"));
     }
-    main = main
-        .arrow(if many { "All checks pass" } else { "The reviewer approves" }, "review", "approve", GREEN, no())
-        .arrow("You merge and push the branch", "approve", "merge", ORANGE, no());
+    main = main.arrow(if many { "All checks pass" } else { "The reviewer approves" }, "review", "approve", GREEN, no()).arrow(
+        "You merge and push the branch",
+        "approve",
+        "merge",
+        ORANGE,
+        no(),
+    );
     let back = Steps::default()
         .arrow("A finished task goes to review", "m0", "review", PURPLE, no())
         .arrow("Changes asked: back to the teammate", "review", "m0", RED, json!({"yOff": 14}))
@@ -251,13 +263,7 @@ pub fn studio_diagram() -> Value {
     let mut flows = vec![("main", "A request", main), ("sched", "A scheduled run", sched)];
     if jira {
         let j = Steps::default()
-            .arrow(
-                "Open tickets are read from Jira",
-                "jira",
-                "studio",
-                LIGHT,
-                json!({"waypoints": [{"x": 1145, "y": top - 40}, {"x": 290, "y": top - 40}]}),
-            )
+            .arrow("Open tickets are read from Jira", "jira", "studio", LIGHT, json!({"waypoints": [{"x": 1145, "y": top - 40}, {"x": 290, "y": top - 40}]}))
             .arrow("A ticket becomes a request for the team", "studio", "t0", BLUE, json!({"glow": "teams"}))
             .arrow("The result is posted back to the ticket", "studio", "jira", GREEN, json!({"yOff": -14}));
         flows.push(("jira", "Jira tickets", j));
@@ -294,7 +300,8 @@ pub fn custom_diagram(team_id: i64, description: &str) -> Res<Value> {
         ..Default::default()
     });
     work::record(team_id, "", &r, 0, "flow");
-    let d = work::parse_json(&r.text).ok_or_else(|| format!("The lead did not reply with a diagram. {}", head(if r.error.is_empty() { &r.text } else { &r.error }, 300)))?;
+    let d = work::parse_json(&r.text)
+        .ok_or_else(|| format!("The lead did not reply with a diagram. {}", head(if r.error.is_empty() { &r.text } else { &r.error }, 300)))?;
     check(d).map_err(|e| format!("The lead's diagram is not usable: {e}"))
 }
 

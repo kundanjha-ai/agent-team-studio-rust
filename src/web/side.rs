@@ -35,9 +35,18 @@ fn new_teams() -> Html {
         };
         h!(
             r#"<div class="row nw link" style="background:#151A22;border:1px solid {}55;border-radius:8px;padding:8px;margin-top:8px" data-go="{}">{}<div class="col g0 grow"><div class="sb t13 trunc" title="{}">{}</div><div class="t12" style="color:{}">{}{}</div></div>{}</div>"#,
-            color, if c.s("status") == "done" { format!("/team/{}", c.i("team_id")) } else { format!("/create/{}", c.id()) },
-            if busy { Html(r#"<span class="spin"></span>"#.into()) } else { dot(color) }, name, name, color, text, if busy && min > 0 { format!(" {min} min") } else { String::new() },
-            when(!busy, || ibtn("close", "Hide this. You find it again under New team, Recent designs").cls("small").post(format!("/do/side/hide/{}", c.id())).into_html())
+            color,
+            if c.s("status") == "done" { format!("/team/{}", c.i("team_id")) } else { format!("/create/{}", c.id()) },
+            if busy { Html(r#"<span class="spin"></span>"#.into()) } else { dot(color) },
+            name,
+            name,
+            color,
+            text,
+            if busy && min > 0 { format!(" {min} min") } else { String::new() },
+            when(!busy, || ibtn("close", "Hide this. You find it again under New team, Recent designs")
+                .cls("small")
+                .post(format!("/do/side/hide/{}", c.id()))
+                .into_html())
         )
     })
 }
@@ -56,8 +65,16 @@ fn teams(here: &str) -> Html {
         let acct = if many { ai::for_team(t) } else { None };
         h!(
             r#"<a class="navlink plain{}" href="/team/{}">{}<span class="trunc">{}</span>{}</a>"#,
-            if here == format!("team{}", t.id()) { " on" } else { "" }, t.id(), dot(if t.on("running") { "#3DD68C" } else { "#5B6473" }), t.s("name"),
-            each(acct, |a| h!(r#"<span class="ml no-shrink t11" style="color:{}" title="{}">{}</span>"#, agents::look(a.s("kind")).1, a.s("name"), a.s("name").split(" · ").next().unwrap_or("")))
+            if here == format!("team{}", t.id()) { " on" } else { "" },
+            t.id(),
+            dot(if t.on("running") { "#3DD68C" } else { "#5B6473" }),
+            t.s("name"),
+            each(acct, |a| h!(
+                r#"<span class="ml no-shrink t11" style="color:{}" title="{}">{}</span>"#,
+                agents::look(a.s("kind")).1,
+                a.s("name"),
+                a.s("name").split(" · ").next().unwrap_or("")
+            ))
         )
     };
     let loose: Vec<&Row> = shown.iter().filter(|t| t.i("group_id") == 0).collect();
@@ -69,7 +86,11 @@ fn teams(here: &str) -> Html {
             let mine: Vec<&Row> = shown.iter().filter(|t| t.i("group_id") == g.id()).collect();
             h!(
                 r#"<a class="row nw plain" style="padding:12px 8px 4px" href="/group/{}" title="Open the group"><span class="eyebrow trunc">{}</span>{}</a>{}{}"#,
-                g.id(), g.s("name"), icon("chevron_right", 14, "#8B94A3"), each(&mine, team), when(mine.is_empty(), || h!(r#"<div class="muted t12" style="padding:0 12px">No teams yet</div>"#))
+                g.id(),
+                g.s("name"),
+                icon("chevron_right", 14, "#8B94A3"),
+                each(&mine, team),
+                when(mine.is_empty(), || h!(r#"<div class="muted t12" style="padding:0 12px">No teams yet</div>"#))
             )
         }),
         when(hidden > 0, || h!(r#"<a class="muted t12 plain" style="display:block;padding:8px 12px" href="/teams">{} hidden · All teams</a>"#, hidden))
@@ -83,7 +104,9 @@ pub fn left(r: &Form) -> Html {
     }
     let n = db::num("SELECT COUNT(*) FROM tasks WHERE status='needs_you'", []);
     let link = |ic: &str, label: &str, href: &str, key: &str| {
-        let badge = when(label == "Needs you" && n > 0, || h!(r#"<span class="pill ml" style="height:20px;padding:0 7px;background:#2A1E0E;color:#FFB547;font-size:11px">{}</span>"#, n));
+        let badge = when(label == "Needs you" && n > 0, || {
+            h!(r#"<span class="pill ml" style="height:20px;padding:0 7px;background:#2A1E0E;color:#FFB547;font-size:11px">{}</span>"#, n)
+        });
         let on = Html(if !key.is_empty() && key == here { r#" on" aria-current="page"#.into() } else { String::new() });
         let to = if href.is_empty() { h!(r##"href="#" data-dialog="/dlg/flow""##) } else { h!(r#"href="{}""#, href) };
         h!(r#"<a class="navlink plain{}" {}>{}<span>{}</span>{}</a>"#, on, to, icon(ic, 18, ""), label, badge)
@@ -95,18 +118,30 @@ pub fn left(r: &Form) -> Html {
         r#"<a class="row nw plain" href="/">{}<span class="col g0"><span class="b t15">Agent Team Studio</span><span class="muted t12">AI teams for your work</span></span></a>
 <div>{}{}</div>{}{}<div class="sp"></div>{}<div class="row nw">{}{}{}</div>"#,
         badge_icon("hub", 32, "#6E7BFF", "#fff"),
-        btn("New team", "add").cls("w100 main").sty("height:40px").go("/create"), live("side-new", new_teams()),
-        live("side-nav", h!(
-            "{}{}{}{}{}{}{}",
-            link("home", "Home", "/", "home"), link("view_list", "All teams", "/teams", "teams"), link("local_library", "Skill library", "/library", "library"),
-            link("event_repeat", "Schedules", "/schedules", "schedules"), link("schema", "Create flow", "", ""), link("notifications", "Needs you", "/#attention", ""),
-            link("settings", "Studio settings", "/settings", "settings")
-        )),
+        btn("New team", "add").cls("w100 main").sty("height:40px").go("/create"),
+        live("side-new", new_teams()),
+        live(
+            "side-nav",
+            h!(
+                "{}{}{}{}{}{}{}",
+                link("home", "Home", "/", "home"),
+                link("view_list", "All teams", "/teams", "teams"),
+                link("local_library", "Skill library", "/library", "library"),
+                link("event_repeat", "Schedules", "/schedules", "schedules"),
+                link("schema", "Create flow", "", ""),
+                link("notifications", "Needs you", "/#attention", ""),
+                link("settings", "Studio settings", "/settings", "settings")
+            )
+        ),
         live("side-teams", teams(here)),
-        live("side-tokens", h!(
-            r#"<div class="col g4 t12" style="padding:12px;border-radius:8px;background:#151A22;border:1px solid #1E242E"><div class="row"><span class="muted sp">Tokens today</span><span>{}</span></div>{}</div>"#,
-            fmt(today), when(!now.is_empty(), || h!(r#"<div class="good">⚡ {} in {} running now</div>"#, fmt(live_n), now.len()))
-        )),
+        live(
+            "side-tokens",
+            h!(
+                r#"<div class="col g4 t12" style="padding:12px;border-radius:8px;background:#151A22;border:1px solid #1E242E"><div class="row"><span class="muted sp">Tokens today</span><span>{}</span></div>{}</div>"#,
+                fmt(today),
+                when(!now.is_empty(), || h!(r#"<div class="good">⚡ {} in {} running now</div>"#, fmt(live_n), now.len()))
+            )
+        ),
         btn("A−", "").cls("outline dim grow").sty("padding:4px").tip("Smaller text").post("/do/zoom/down"),
         btn("A+", "").cls("outline dim grow").sty("padding:4px").tip("Larger text").post("/do/zoom/up"),
         btn("", "view_sidebar").cls("outline dim grow").sty("padding:4px").tip("All open tasks").js("right")
@@ -123,14 +158,20 @@ pub fn right(r: &Form) -> Html {
     h!(
         r#"<div class="b">All open tasks</div><div style="margin:8px 0">{}</div>{}"#,
         input("q", "", r.s("q")).ph("Search all teams…").a("aria-label", "Search all teams").q("q"),
-        live("open-tasks", h!(
-            r#"<div class="col">{}{}</div>"#,
-            when(rows.is_empty(), || h!(r#"<div class="muted t14">No open tasks</div>"#)),
-            each(&rows, |x| h!(
-                r#"<a class="tcard plain" href="/task/{}"><span class="row nw">{}<span class="muted t11">{}</span></span><span class="title">{}</span></a>"#,
-                x.id(), dot(color(x.s("status"))), x.s("team"), x.s("title")
-            ))
-        ))
+        live(
+            "open-tasks",
+            h!(
+                r#"<div class="col">{}{}</div>"#,
+                when(rows.is_empty(), || h!(r#"<div class="muted t14">No open tasks</div>"#)),
+                each(&rows, |x| h!(
+                    r#"<a class="tcard plain" href="/task/{}"><span class="row nw">{}<span class="muted t11">{}</span></span><span class="title">{}</span></a>"#,
+                    x.id(),
+                    dot(color(x.s("status"))),
+                    x.s("team"),
+                    x.s("title")
+                ))
+            )
+        )
     )
 }
 

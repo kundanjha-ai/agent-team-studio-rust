@@ -1,0 +1,3 @@
+# wide lines: the pages are built from long HTML pieces
+max_width = 160
+use_small_heuristics = "Max"
