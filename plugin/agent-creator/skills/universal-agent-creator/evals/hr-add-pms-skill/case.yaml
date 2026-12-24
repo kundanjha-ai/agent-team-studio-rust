@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: hr-add-pms-skill
+expected_outcome: |
+  Starting from an existing HR recruitment team, the run searches installed skills and GitHub before writing, records the result, and adds a PMS skill attached to a separate PMS agent (not overloading the recruitment agents). The skill follows the supplied appraisal form, keeps ratings, normalisation and increments as drafts needing manager/HR approval, and protects employee data. Existing recruitment files keep working, docs are updated, the validator passes and a sample appraisal for a fictional employee follows the form.
+context:
+  scaffold_script: place-files.sh

@@ -1,0 +1,8 @@
+One complete, self-contained HTML file: inline CSS and JavaScript only, no external scripts, fonts,
+images or CDN links, so it works offline. An animated flow presentation:
+- canvas diagram on the left: boxes (title + small sublabel), dashed group containers, arrows; scale to fit the window
+- right panel (about 380px): flow drop-down, Start/Pause, speed (1x/2x/0.5x), Loop, Reset; numbered step list
+  (click a step to jump; done steps get a tick); an inspector that shows the clicked box's details
+- each step animates: a glowing dot travels along the arrow, or the box lights up with a number badge
+- dark theme by default with a light/dark toggle; a legend; starts playing on its own in loop mode
+- several flows (one per topic) chosen from the drop-down

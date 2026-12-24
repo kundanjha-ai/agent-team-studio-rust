@@ -1,0 +1,40 @@
+{
+  "permissions": {
+    "allow": [
+      "Read",
+      "Glob",
+      "Grep",
+      "Edit(/work/**)",
+      "Skill(hr-recruitment-lead)",
+      "Skill(resume-screening)",
+      "Skill(hr-document-formats)",
+      "Skill(candidate-email-templates)",
+      "mcp__ms365__create-draft-email",
+      "mcp__ms365__login",
+      "mcp__ms365__verify-login"
+    ],
+    "ask": [
+      "Bash(python .claude/skills/resume-screening/scripts/tracker_append.py *)",
+      "WebFetch",
+      "WebSearch"
+    ],
+    "deny": [
+      "mcp__ms365__send-mail",
+      "mcp__ms365__send-draft-message",
+      "mcp__ms365__reply-mail-message",
+      "mcp__ms365__reply-all-mail-message",
+      "mcp__ms365__forward-mail-message",
+      "mcp__ms365__send-shared-mailbox-draft",
+      "mcp__ms365__delete-mail-message",
+      "mcp__ms365__delete-mail-message-skip-deleted-items",
+      "Edit(/criteria/**)",
+      "Edit(/resumes/**)",
+      "Edit(/tracker/**)",
+      "Bash(curl *)",
+      "Bash(rm *)",
+      "Bash(del *)",
+      "PowerShell(Send-MailMessage *)",
+      "PowerShell(Remove-Item *)"
+    ]
+  }
+}

@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: hr-jd-follows-reference-docs
+expected_outcome: |
+  A single JD-writer subagent whose instructions make it read reference-docs/README.md and follow the supplied template before drafting, with reference-docs protected from edits. A sample CNC Machine Operator JD with all 7 template sections in the same order and headings, matching the example's tone, that states which reference it followed and does not copy the example's personal data (Sample Supervisor, his phone number, the Rs 28,500 salary).
+context:
+  scaffold_script: place-files.sh

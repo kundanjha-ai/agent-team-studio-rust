@@ -1,0 +1,824 @@
+//! Offline check of the whole Studio with a fake AI (no tokens, no network): planning, permissions, reviews, questions,
+//! budgets, meetings, chats, creating a team, team tests, schedules, skills; then every page and window is opened.
+use crate::{
+    alts, assistant, auto, chats, clone, creator,
+    db::{self, NewTask, Row},
+    engine::{self, Out, Run},
+    images, meetings, scan, schedules, skills, team as T, team_tests, together, trust,
+    util::*,
+    web, work,
+};
+use serde_json::{Value, json};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+
+/// Every fake call: (prompt, agent, read-only, model).
+static CALLS: Mutex<Vec<(String, String, bool, String)>> = Mutex::new(Vec::new());
+/// Set: what the next runs say, in place of the script below.
+static SAY: Mutex<Option<String>> = Mutex::new(None);
+
+fn block(v: Value) -> String {
+    format!("```json\n{v}\n```")
+}
+
+fn script(r: &Run, out: &mut Out) -> String {
+    let (p, first) = (r.prompt.as_str(), first_line(&r.prompt));
+    let has = |s: &str| p.contains(s);
+    if first.contains("Lead: probe hw") {
+        assert!(has("NEEDS_HW"));
+        return "Built OK.\nNEEDS_HW: listed serial ports, only COM14/COM15 (Bluetooth)".into();
+    }
+    if p.starts_with("Rewrite a person's rough description") {
+        assert!(r.plan && has("mahabharat"));
+        return "Goal\n- 2-minute Mahabharat video\nOpen questions\n- Which voice?".into();
+    }
+    if p.starts_with("Job for ") {
+        // team tests: the agent can only read, and never sees the right result
+        let only = r.only.expect("a test may only read");
+        assert!(!["Bash", "Edit", "Write", "PowerShell"].iter().any(|t| only.contains(t)) && !has("SECRET-EXPECTED") && has("always name the file"));
+        return "answer".into();
+    }
+    if p.starts_with("Mark one test") {
+        assert!(r.only == Some(&[]) && has("SECRET-EXPECTED") && has("brick the board"));
+        return if has("job unclear") { "no idea".into() } else { block(json!({"verdict": if has("job bad") { "fail" } else { "pass" }, "critical": has("job brick"), "why": "w"})) };
+    }
+    if has("in your team's chat") {
+        assert!(r.plan);
+        return format!("{} answers", if r.agent.is_empty() { "lead" } else { &r.agent });
+    }
+    if first.contains("from your Team Lead: check pins") {
+        assert!(has("Your teammates") && has("- writer:"));
+        return if has("GPIO 2") { "done with GPIO 2".into() } else { "need info\nASK_TEAMMATE: writer: which GPIO is the LED on?".into() };
+    }
+    if first.contains("from your Team Lead: Asked by dev") {
+        return "GPIO 2".into();
+    }
+    if has("Plan only") && has("PROJECT") {
+        return block(json!({"summary": "ota plan", "acceptance": ["boots new image"], "risks": ["brick"], "questions": [],
+            "hire": [{"name": "dev-2", "copy_of": "dev", "why": "two parts in parallel"}],
+            "tasks": [{"title": "define OTA frame", "owner": "Asha", "done_when": "spec", "depends_on": []},
+                {"title": "implement OTA", "done_when": "works", "depends_on": [0], "subtasks": [
+                    {"title": "download part", "owner": "dev", "done_when": "d", "depends_on": []}, {"title": "flash part", "owner": "dev-2", "done_when": "f", "depends_on": []}]}]}));
+    }
+    if has("Plan only") && has("vague thing") {
+        return block(if has("User's answers") { json!({"tasks": [{"title": "do vague thing on esp32", "owner": "writer", "done_when": "x"}]}) } else { json!({"questions": ["which board?"], "tasks": []}) });
+    }
+    if has("As Team Lead, check") {
+        assert!(r.plan);
+        return "all parts fit".into();
+    }
+    if has("turned on auto-approval") {
+        return block(if has("permissions") {
+            json!({"decision": "allow", "allow": ["Bash(make flash)", "Bash(git push origin main)"], "why": "needed"})
+        } else {
+            json!({"decision": "answer", "answer": "use v2.0", "why": "ok"})
+        });
+    }
+    if has("Suggest how the user could answer") {
+        return block(if has("permissions") {
+            json!({"explain": "pushes code to GitHub", "recommend": "approve", "why": "needed"})
+        } else {
+            json!({"answers": [{"answer": "use v2.0", "why": "latest"}, {"answer": "use v1.9", "why": "stable"}]})
+        });
+    }
+    if has("You are the Studio Assistant") {
+        assert!(has("fw"));
+        return format!("Pausing it.\n{}", block(json!({"actions": [{"do": "pause_team", "team": "fw"}]})));
+    }
+    if has("sign off task") {
+        return "VERDICT: APPROVE".into();
+    }
+    if has("approved this design") {
+        assert!(r.mode == "acceptEdits" && r.resume == "s1");
+        write(Path::new(&r.cwd).join(".claude/agents/jd-writer.md"), "---\nname: jd-writer\ndescription: d\ntools: Read\n---\nx").unwrap();
+        return "Built 1 agent.".into();
+    }
+    if r.key.starts_with("create-") {
+        assert!(r.plan, "the interview is read-only");
+        return if has("plant staff") {
+            block(json!({"team_name": "hr", "summary": "s", "agents": [{"name": "jd-writer", "role": "JDs", "model": "haiku", "tools": ["Read", "Write"]}], "ask_first": [], "never": ["send email"],
+                "good": ["clear duties"], "critical": ["invents a salary"], "pass_mark": "90%", "output_folders": ["reports/", "../x", ".claude", "C:/x", "/etc"]}))
+        } else {
+            "What roles do you hire for?".into()
+        };
+    }
+    if has("Plan only") {
+        return block(if name_of(Path::new(&r.cwd)) == "qa" {
+            json!([{"title": "test build", "owner": "tester", "done_when": "pass", "depends_on": []}])
+        } else {
+            json!([{"title": "write code", "owner": "dev", "done_when": "tests pass", "depends_on": []}, {"title": "release note", "owner": "writer", "done_when": "note exists", "depends_on": [0]},
+                {"title": "pick version", "owner": "you", "done_when": "", "depends_on": []}])
+        });
+    }
+    if p.starts_with("Review task") {
+        return if has("Their report:\ndone\n") { "VERDICT: CHANGES - add a test" } else { "VERDICT: APPROVE" }.into();
+    }
+    if p.to_lowercase().contains("write minutes") || has("Write the minutes") {
+        return format!("## Decisions\nShip.\n{}", block(json!([{"title": "tag build", "owner": "dev", "team": "fw", "done_when": "x"}])));
+    }
+    if has("meeting (round") {
+        return format!("{}: on track", if r.agent.is_empty() { "lead" } else { &r.agent });
+    }
+    if first.contains("release note") {
+        return if has("[you]") { "note written" } else { "NEEDS_YOU: which version number?" }.into();
+    }
+    if first.contains("write code") {
+        if !r.allowed.iter().any(|a| a == "Bash(make flash)") {
+            out.denials = vec![json!({"tool_name": "Bash", "tool_input": {"command": "make flash"}})];
+        }
+        return if has("add a test") { "fixed and tested" } else { "done" }.into();
+    }
+    if first.contains("need QA") {
+        return if has("did tasks") { "got QA result" } else { "REQUEST_TEAM: qa: test build 1.8" }.into();
+    }
+    "ok".into()
+}
+
+fn fake(r: &Run) -> Out {
+    lock(&CALLS).push((r.prompt.clone(), r.agent.clone(), r.plan, r.model.clone()));
+    let mut out = Out { tokens: 100, cost: 0.001, session: "s1".into(), ..Default::default() };
+    let said = lock(&SAY).clone();
+    out.text = said.unwrap_or_else(|| script(r, &mut out));
+    out
+}
+
+fn until(what: &str, f: impl Fn() -> bool) {
+    let t = Instant::now();
+    while !f() {
+        assert!(t.elapsed() < Duration::from_secs(20), "waited too long: {what}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn idle() -> bool {
+    lock(&work::RUNNING).is_empty() && engine::live_all().is_empty() && db::num("SELECT COUNT(*) FROM tasks WHERE status IN ('running','review')", []) == 0
+}
+
+/// Runs the scheduler until nothing is left to start.
+fn drain() {
+    for _ in 0..50 {
+        work::tick();
+        until("runs to end", idle);
+        work::claim_unassigned();
+        if work::ready_tasks().is_empty() {
+            return;
+        }
+    }
+    panic!("the scheduler never ends");
+}
+
+fn quiet() {
+    std::thread::sleep(Duration::from_millis(30)); // a thread just started
+    until("the lead to finish", idle);
+}
+
+fn root() -> PathBuf {
+    db::DATA_DIR.join("selftest")
+}
+
+fn mk_team(name: &str, agents: &[&str]) -> i64 {
+    for a in agents {
+        write(root().join(name).join(format!(".claude/agents/{a}.md")), format!("---\nname: {a}\ndescription: {a} agent\ntools: Read\n---\nbody")).unwrap();
+    }
+    db::ex("INSERT INTO teams(name,path,running) VALUES(?,?,1)", (name, root().join(name).to_string_lossy()))
+}
+
+fn add(tid: i64, title: &str, owner: &str) -> i64 {
+    db::add_task(tid, NewTask { title, owner, ..Default::default() })
+}
+
+fn status(id: i64) -> String {
+    db::get_task(id).s("status").to_string()
+}
+
+fn finished(id: i64) -> bool {
+    ["done", "approved"].contains(&status(id).as_str())
+}
+
+fn wait_for_you(id: i64, reason: &str) {
+    db::set_task(id, &[("status", "needs_you"), ("reason", reason)]);
+}
+
+fn say(text: Option<&str>) {
+    *lock(&SAY) = text.map(str::to_string);
+}
+
+fn reply(id: i64, text: &str) {
+    work::reply(id, text, "", "you").unwrap();
+}
+
+#[test]
+fn whole_studio() {
+    db::init();
+    *lock(&engine::FAKE) = Some(Arc::new(fake));
+    let fw = mk_team("fw", &["dev", "writer", "code-reviewer"]);
+    db::ex("UPDATE teams SET lead_model='sonnet' WHERE id=?", [fw]);
+    tasks(fw);
+    let qa = groups_and_meetings(fw);
+    create_team();
+    chat(fw);
+    planning(fw);
+    approvals(fw);
+    facts_and_requests(fw);
+    tests_and_schedules(fw);
+    several_together();
+    git(fw);
+    library(fw, qa);
+    screens(fw, qa);
+}
+
+/// Real Git on throwaway projects: branches, the copy per request, merge and push, and everything they must refuse.
+fn git(fw: i64) {
+    let d = root().join("git");
+    let (src, mine) = (d.join("src"), d.join("mine"));
+    let run = |at: &Path, args: &[&str]| {
+        let o = std::process::Command::new("git").arg("-C").arg(at).args(["-c", "user.name=t", "-c", "user.email=t@t"]).args(args).output().unwrap();
+        assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
+        String::from_utf8_lossy(&o.stdout).trim().to_string()
+    };
+    let has = |at: &Path, b: &str| run(at, &["branch", "--format=%(refname:short)"]).lines().any(|x| x == b);
+    let no = |r: Res<String>, why: &str| {
+        let e = r.expect_err(why);
+        assert!(e.contains(why), "{e}");
+    };
+    write(src.join("a.c"), "x").unwrap();
+    run(&src, &["init", "-b", "main"]);
+    run(&src, &["add", "."]);
+    run(&src, &["commit", "-m", "x"]);
+    run(&d, &["clone", "-q", "src", "mine"]);
+    let f = mine.to_string_lossy().to_string();
+
+    // branches: new ones come with Get latest, and nothing of yours is mixed up or lost
+    assert!(clone::state(&root().join("fw").to_string_lossy()).is_none());
+    run(&src, &["switch", "-c", "feature/x"]);
+    write(src.join("new.c"), "1").unwrap();
+    run(&src, &["add", "."]);
+    run(&src, &["commit", "-m", "from a teammate"]);
+    run(&src, &["switch", "main"]);
+    assert_eq!(clone::state(&f).unwrap().branches, ["main"]);
+    assert_eq!(clone::latest(&f).unwrap(), "You have the latest code.");
+    let s = clone::state(&f).unwrap();
+    assert!(s.branches.len() == 2 && s.branches.contains(&"feature/x".to_string()) && s.current == "main" && s.changed == 0);
+    assert_eq!(clone::switch(&f, "feature/x").unwrap(), "Now on feature/x.");
+    let teammate = |text: &str| {
+        run(&src, &["switch", "feature/x"]);
+        write(src.join("new.c"), text).unwrap();
+        run(&src, &["commit", "-am", "more"]);
+        run(&src, &["switch", "main"]);
+    };
+    teammate("2");
+    assert_eq!(clone::latest(&f).unwrap(), "Got 1 new commit(s).");
+    assert_eq!(text_of(mine.join("new.c")), "2");
+    write(mine.join("new.c"), "mine").unwrap();
+    no(clone::switch(&f, "main"), "not committed");
+    teammate("3");
+    no(clone::latest(&f), "Commit yours first");
+    run(&mine, &["commit", "-am", "mine"]);
+    no(clone::latest(&f), "never merges");
+    assert_eq!(text_of(mine.join("new.c")), "mine");
+    no(clone::switch(&f, "--orphan=x"), "does not exist");
+    let busy = db::add_task(fw, NewTask { title: "busy", workdir: &f, ..Default::default() });
+    db::set_task(busy, &[("status", "running")]);
+    no(clone::switch(&f, "main"), &format!("#{busy}"));
+    db::set_task(busy, &[("status", "cancelled")]);
+    assert_eq!(clone::switch(&f, "main").unwrap(), "Now on main.");
+
+    // a request works in its own copy; your folder changes only when you merge
+    let r = db::add_task(fw, NewTask { title: "add led blink", owner: "writer", workdir: &f, ..Default::default() });
+    let k = db::add_task(fw, NewTask { title: "write blink", owner: "writer", workdir: &f, parent: r, ..Default::default() });
+    let (w, b) = clone::folder(&db::get_task(k), true);
+    assert!(b == format!("studio/task-{r}") && Path::new(&w).is_dir() && path_key(&w) != path_key(&f), "{w} {b}");
+    assert_eq!(clone::folder(&db::get_task(r), false).1, b);
+    let wt = PathBuf::from(db::get_task(r).s("worktree"));
+    write(wt.join("blink.c"), "blink").unwrap();
+    write(wt.join("build/app.bin"), "b").unwrap();
+    assert_eq!(clone::save(&db::get_task(k), "Task: blink").unwrap(), format!("Saved 1 changed file(s) as a commit on {b}."));
+    assert!(clone::save(&db::get_task(k), "again").is_none() && !mine.join("blink.c").exists());
+    let c = clone::changes(r).unwrap();
+    assert!(c.commits.len() == 1 && c.stat.contains("blink.c") && !c.diff.contains("app.bin") && c.base == "main");
+    db::set_task(k, &[("status", "running")]);
+    no(clone::merge(r), "still working");
+    no(clone::discard(r), "still working");
+    db::set_task(k, &[("status", "done")]);
+    run(&mine, &["switch", "feature/x"]);
+    no(clone::merge(r), "Switch it to main");
+    run(&mine, &["switch", "main"]);
+    write(mine.join("a.c"), "dirty").unwrap();
+    no(clone::merge(r), "not committed");
+    run(&mine, &["checkout", "--", "a.c"]);
+    assert!(clone::merge(r).unwrap().starts_with("Merged into main") && text_of(mine.join("blink.c")) == "blink" && !wt.exists());
+    assert!(clone::changes(r).is_none() && run(&src, &["ls-files"]) == "a.c", "a merge is never pushed");
+    no(clone::merge(r), "no branch copy");
+
+    // a clash merges nothing and leaves your folder clean
+    let r3 = db::add_task(fw, NewTask { title: "clash", owner: "writer", workdir: &f, ..Default::default() });
+    let w3 = PathBuf::from(clone::folder(&db::get_task(r3), true).0);
+    write(w3.join("a.c"), "theirs").unwrap();
+    clone::save(&db::get_task(r3), "theirs").unwrap();
+    write(mine.join("a.c"), "yours").unwrap();
+    run(&mine, &["commit", "-am", "yours"]);
+    no(clone::merge(r3), "nothing was merged");
+    assert!(text_of(mine.join("a.c")) == "yours" && clone::state(&f).unwrap().changed == 0 && w3.exists());
+    clone::discard(r3).unwrap();
+
+    // push: only under a new name of its own, which then stays
+    let r2 = db::add_task(fw, NewTask { title: "APP-12: Export report, send!", owner: "writer", workdir: &f, ..Default::default() });
+    let w2 = PathBuf::from(clone::folder(&db::get_task(r2), true).0);
+    write(w2.join("t.c"), "t").unwrap();
+    clone::save(&db::get_task(r2), "t").unwrap();
+    for (name, why) in [("bad name", "valid branch name"), ("", "valid branch name"), ("--force", "valid branch name"), ("main", "own branch"), ("feature/master", "own branch"), ("feature/x", "already exists")] {
+        no(clone::push(r2, name), why);
+    }
+    let name = "feature/APP-12-export-report";
+    assert!(clone::push(r2, name).unwrap().starts_with(&format!("Pushed as {name}")) && has(&src, name));
+    assert_eq!(clone::suggest_name(r2), ("feature".into(), name.into()));
+    write(w2.join("t.c"), "t2").unwrap();
+    clone::save(&db::get_task(r2), "t2").unwrap();
+    assert!(clone::push(r2, "other/name").unwrap().starts_with(&format!("Pushed as {name}")) && !has(&src, "other/name"));
+    assert_eq!(run(&src, &["rev-parse", name]), run(&w2, &["rev-parse", "HEAD"]));
+    assert_eq!(clone::discard(r2).unwrap(), format!("Discarded studio/task-{r2}."));
+    assert!(!w2.exists() && !has(&mine, &format!("studio/task-{r2}")) && has(&src, name));
+    for id in [r, r2, r3] {
+        db::set_task(id, &[("status", "cancelled")]);
+    }
+
+    // looks stuck: nothing happened for a while; Restart puts it back in To do
+    let s = add(fw, "hung task", "writer");
+    db::set_task(s, &[("status", "running")]);
+    db::log("Bash: idf.py build", s);
+    assert!(!work::stuck(now()).iter().any(|x| x.0.id() == s));
+    let hit = work::stuck(now() + 24.0 * 3600.0);
+    assert!(hit.iter().any(|x| x.0.id() == s && x.2 == "Bash: idf.py build"));
+    assert!(work::restart(s).unwrap().starts_with("Restarted") && status(s) == "todo");
+    no(work::restart(s), "not working");
+    db::set_task(s, &[("status", "cancelled")]);
+}
+
+fn tasks(fw: i64) {
+    let ids = work::plan(fw, work::Goal { text: "ship 1.8", ..Default::default() });
+    assert!(ids.len() == 3 && status(ids[2]) == "needs_you", "a task for 'you' waits for you");
+    let last = lock(&CALLS).last().cloned().unwrap();
+    assert!(last.2 && last.1.is_empty() && last.3 == "sonnet", "the lead plans read-only on its model");
+    drain();
+    let t = db::get_task(ids[0]);
+    assert!(t.s("status") == "needs_you" && t.list("pending_allow") == ["Bash(make flash)"], "{t:?}");
+    assert_eq!(status(ids[1]), "todo", "a dependent task waits");
+    work::approve(ids[0]).unwrap();
+    drain();
+    assert!(finished(ids[0]), "changes asked by the reviewer were made: {:?}", db::get_task(ids[0]));
+    assert!(status(ids[1]) == "needs_you" && db::get_task(ids[1]).s("reason").contains("version"));
+    reply(ids[1], "1.8.0");
+    reply(ids[2], "use 1.8.0");
+    assert!(finished(ids[2]), "a decision is done by your reply");
+    drain();
+    assert!(finished(ids[1]));
+    // the budget pauses the team
+    db::ex("UPDATE teams SET budget_tokens=1 WHERE id=?", [fw]);
+    let x = add(fw, "extra", "dev");
+    work::tick();
+    assert!(status(x) == "todo" && !db::get_team(fw).on("running"));
+    db::ex("UPDATE teams SET budget_tokens=0, running=1 WHERE id=?", [fw]);
+    work::cancel(x);
+    // teammates ask each other; the answer comes back and both show in the group chat
+    let cp = add(fw, "check pins", "dev");
+    drain();
+    let helper = db::one("SELECT * FROM tasks WHERE origin=?", [format!("teammate:{cp}")]).unwrap();
+    assert!(helper.s("owner") == "writer" && finished(cp) && db::get_task(cp).s("output").contains("GPIO 2"));
+    let said = chats::messages(chats::team_chat(fw), 60);
+    assert!(said.iter().any(|m| m.s("who") == "dev" && m.s("text").contains("@writer")) && said.iter().any(|m| m.s("who") == "writer" && m.s("text").contains("GPIO 2")));
+    let bad = add(fw, "check pins", "writer");
+    assert!(work::ask_teammate(bad, &[("nobody".into(), "hi".into())]).unwrap_err().contains("nobody"));
+    work::cancel(bad);
+    // a free teammate whose role fits takes an unassigned task; the reviewer never does
+    let (doc, other, third) = (add(fw, "writer: update the docs", ""), add(fw, "something vague", ""), add(fw, "one more", ""));
+    work::claim_unassigned();
+    assert_eq!([doc, other, third].map(|i| db::get_task(i).s("owner").to_string()), ["writer", "dev", ""]);
+    drain();
+    assert!(finished(third));
+    // untrusted folder: the task waits, approving trusts it (never the real config in tests)
+    let ut = add(fw, "needs trust", "writer");
+    let path = db::get_team(fw).s("path").to_string();
+    write(Path::new(&path).join(".claude/settings.json"), "{}").unwrap();
+    db::set_task(ut, &[("status", "needs_you"), ("pending_allow", &json!([format!("trust:{path}")]).to_string())]);
+    assert!(!trust::trusted(&path, &trust::config()));
+    work::approve(ut).unwrap();
+    assert!(trust::trusted(&path, &trust::config()) && status(ut) == "todo");
+    work::cancel(ut);
+    // the review flows
+    for (flow, by_lead) in [("me", false), ("lead_me", true)] {
+        db::ex("UPDATE teams SET review_flow=? WHERE id=?", (flow, fw));
+        let n = lock(&CALLS).len();
+        let r = add(fw, "small fix", "writer");
+        drain();
+        assert!(status(r) == "done" && lock(&CALLS)[n..].iter().any(|c| c.0.contains("sign off task")) == by_lead);
+        work::approve_final(r);
+        assert_eq!(status(r), "approved");
+    }
+    db::ex("UPDATE teams SET review_flow='agents' WHERE id=?", [fw]);
+}
+
+fn groups_and_meetings(fw: i64) -> i64 {
+    let (g, qa) = (db::group_id("eng").unwrap(), mk_team("qa", &["tester"]));
+    db::ex("UPDATE teams SET group_id=? WHERE id IN (?,?)", [g, fw, qa]);
+    let y = add(fw, "need QA for 1.8", "dev");
+    drain();
+    assert!(finished(y) && db::one("SELECT origin FROM tasks WHERE team_id=?", [qa]).unwrap().s("origin").contains("request from team 'fw'"));
+    db::ex("UPDATE groups SET budget_tokens=10 WHERE id=?", [g]);
+    assert!(work::over_budget(&db::get_team(qa)).starts_with("group"));
+    db::ex("UPDATE groups SET budget_tokens=0 WHERE id=?", [g]);
+    let m = meetings::create("standup", "status of 1.8", &[(fw, "lead".into()), (fw, "dev".into())], fw, 0, 2, 100_000);
+    meetings::say(m, "You", "please be brief");
+    meetings::run(m);
+    let x = meetings::get(m).unwrap();
+    assert!(x.s("status") == "done" && x.json("transcript").as_array().unwrap().len() == 5 && x.s("minutes").contains("Decisions"), "{x:?}");
+    assert_eq!(db::one("SELECT owner FROM tasks WHERE origin=?", [format!("action item from meeting #{m}")]).unwrap().s("owner"), "dev");
+    let m2 = meetings::create("kickoff", "2.0", &[(fw, "lead".into()), (qa, "lead".into())], 0, g, 3, 250);
+    meetings::run(m2);
+    assert!(meetings::get(m2).unwrap().s("transcript").contains("Token cap"));
+    qa
+}
+
+fn create_team() {
+    assert!(creator::rewrite("make videos of the mahabharat story").unwrap().starts_with("Goal"));
+    let id = creator::start("new-hr-team", "guided", "I'm in HR").unwrap();
+    until("the interview", || creator::get(id).unwrap().s("status") == "interview");
+    quiet();
+    creator::reply(id, "plant staff");
+    until("the design", || creator::get(id).unwrap().s("status") == "proposal");
+    quiet();
+    let mut d = creator::get(id).unwrap().json("proposal");
+    d["agents"][0]["model"] = json!("sonnet");
+    d["trust"] = json!(true);
+    creator::build(id, d);
+    until("the build", || creator::get(id).unwrap().s("status") != "building");
+    let c = creator::get(id).unwrap();
+    assert_eq!(c.s("status"), "done", "{}", c.s("chat"));
+    let (tid, folder) = (c.i("team_id"), PathBuf::from(c.s("folder")));
+    assert!(db::get_team(tid).s("name") == "hr" && folder.starts_with(&*db::TEAMS_DIR));
+    let k = team_tests::criteria(tid);
+    assert!(k.good == ["clear duties"] && k.critical == ["invents a salary"] && k.pass_mark == 90);
+    let s: Value = serde_json::from_str(&text_of(folder.join(".claude/settings.json"))).unwrap();
+    assert_eq!(s["permissions"]["allow"], json!(["Edit(/reports/**)"]), "no folder outside the team, and not .claude");
+    work::remove_team(tid);
+    assert!(folder.exists() && db::team(tid).is_none(), "removing a team keeps its folder");
+}
+
+fn chat(fw: i64) {
+    let list = chats::list_for(fw);
+    assert!(list.iter().filter(|c| c.s("kind") == "team").count() == 1 && chats::list_for(fw).len() == list.len(), "chats are made once");
+    let (all, dm) = (list.iter().find(|c| c.s("kind") == "team").unwrap(), list.iter().find(|c| c.s("name") == "dev").unwrap());
+    chats::respond(all.id(), "@dev @writer status?", "ask");
+    let m = chats::messages(all.id(), 60);
+    assert_eq!(m[m.len() - 2..].iter().map(|m| m.s("who")).collect::<Vec<_>>(), ["dev", "writer"]);
+    chats::respond(dm.id(), "small thing", "do");
+    let t = db::one("SELECT * FROM tasks WHERE origin=?", [format!("chat:{}", dm.id())]).unwrap();
+    drain();
+    assert!(t.s("owner") == "dev" && finished(t.id()) && chats::messages(dm.id(), 60).iter().any(|m| m.s("text").contains("finished")));
+    db::set_nick(fw, "dev", "Asha");
+    assert!(db::display(fw, "dev") == "Asha" && db::labelled(fw, "dev") == "Asha (dev)" && db::resolve_name(fw, "@asha").as_deref() == Some("dev"));
+    for (text, who) in [
+        ("Hello asha, what are you doing>", "dev"), ("Asha, status?", "dev"), ("asha can you help", "dev"), ("Hi Asha and writer, status?", "dev,writer"), ("dev: status", "dev"),
+        ("Asha the deadline moved", "lead"), ("can we ask asha tomorrow?", "lead"), ("Hi Ashaan", "lead"), ("Hello team", "lead"), ("", "lead"), ("Hi Asha, ask @writer", "writer"),
+    ] {
+        assert_eq!(chats::targets(all, text).join(","), who, "{text}");
+    }
+    // the assistant's actions are done by the app
+    let act = |v: Value| assistant::run_action(&v);
+    assert!(act(json!({"do": "add_teammate", "team": "fw", "name": "dev-3", "copy_of": "dev"})).contains("Added **dev-3**"));
+    assert!(act(json!({"do": "rename_teammate", "team": "fw", "agent": "dev-3", "name": "Ravi"})).contains("now called **Ravi**"));
+    act(json!({"do": "new_task", "team": "fw", "title": "from bot", "owner": "Ravi"}));
+    let bot = db::one("SELECT * FROM tasks WHERE title='from bot'", []).unwrap();
+    assert!(bot.s("owner") == "dev-3" && act(json!({"do": "add_teammate", "team": "nope", "name": "x1"})).contains("Couldn't"));
+    work::cancel(bot.id());
+    let kept = work::remove_teammate(fw, "dev-3").unwrap();
+    assert!(kept.exists() && work::remove_teammate(fw, "lead").is_err(), "a removed teammate's file is kept; the lead stays");
+    assistant::post("pause fw please");
+    until("the assistant", || !db::get_team(fw).on("running") && !assistant::typing());
+    db::ex("UPDATE teams SET running=1 WHERE id=?", [fw]);
+}
+
+fn planning(fw: i64) {
+    let start = |title: &str, kind: &str| {
+        let id = work::start_planning(fw, NewTask { title, description: "update over wifi", kind, ..Default::default() });
+        quiet();
+        id
+    };
+    let kids = |id: i64| db::q("SELECT * FROM tasks WHERE parent=? ORDER BY id", [id.to_string()]);
+    // nothing is made until you approve; a change plans again with your note
+    let pj = start("OTA update", "project");
+    assert!(status(pj) == "needs_you" && db::get_task(pj).s("reason").starts_with(work::PLAN_ASK) && kids(pj).is_empty());
+    assert!(work::decide_plan(pj, "change", " ").is_err());
+    work::decide_plan(pj, "change", "use two parts").unwrap();
+    quiet();
+    let p = lock(&CALLS).last().unwrap().0.clone();
+    assert!(p.contains("use two parts") && p.contains("define OTA frame"));
+    assert_eq!(work::decide_plan(pj, "approve", "").unwrap(), "Plan approved: 2 task(s) made.");
+    assert!(work::decide_plan(pj, "approve", "").is_err());
+    let (hire, made): (Vec<Row>, Vec<Row>) = kids(pj).into_iter().partition(|k| k.s("kind") == "hire");
+    assert_eq!(made.iter().map(|k| (k.s("title"), k.s("owner"))).collect::<Vec<_>>(), [("define OTA frame", "dev"), ("implement OTA", "lead")]);
+    let subs = kids(made[1].id());
+    drain();
+    assert!(subs[1].s("owner") == "dev-2" && status(subs[1].id()) == "todo", "work of someone not hired yet waits");
+    work::hire(hire[0].id(), true).unwrap();
+    assert!(T::names(db::get_team(fw).s("path")).contains(&"dev-2".into()));
+    drain();
+    assert!(finished(pj) && db::get_task(pj).s("output").contains("all parts fit"));
+    let p2 = start("OTA again", "project");
+    for i in 0..3 {
+        reply(p2, &format!("smaller please {i}")); // a typed answer that isn't "ok" goes back as a change
+        quiet();
+    }
+    assert!(work::decide_plan(p2, "change", "z").unwrap_err().contains("3 times"));
+    work::decide_plan(p2, "reject", "").unwrap();
+    assert!(status(p2) == "cancelled" && kids(p2).is_empty());
+    // too vague: the lead asks first
+    let v = start("vague thing", "task");
+    let ask = kids(v).into_iter().find(|k| k.s("owner") == "you").unwrap();
+    assert!(ask.s("reason").contains("which board?"));
+    reply(ask.id(), "esp32");
+    quiet();
+    reply(v, "OK");
+    assert_eq!(db::get_task(v).s("owner"), "writer");
+    work::cancel(v);
+    // a paused team plans later
+    db::ex("UPDATE teams SET running=0 WHERE id=?", [fw]);
+    let n = lock(&CALLS).len();
+    let later = start("planned later", "task");
+    assert!(db::get_task(later).s("reason") == work::PLAN_WAIT && lock(&CALLS).len() == n && !work::ready_tasks().iter().any(|t| t.id() == later));
+    db::ex("UPDATE teams SET running=1 WHERE id=?", [fw]);
+    work::cancel(later);
+}
+
+fn approvals(fw: i64) {
+    let level = |n: i64| db::ex("UPDATE teams SET auto_approve=? WHERE id=?", [n, fw]);
+    level(1);
+    let ask = |title: &str, reason: &str, rules: Value| {
+        let id = add(fw, title, "writer");
+        db::set_task(id, &[("status", "needs_you"), ("reason", reason), ("pending_allow", &rules.to_string())]);
+        id
+    };
+    let a = ask("auto perm", "Asked", json!(["Bash(make flash)", "Bash(git push origin main)"]));
+    auto::decide(a).unwrap();
+    let x = db::get_task(a);
+    assert!(x.s("status") == "todo" && x.s("allowed").contains("make flash") && !x.s("allowed").contains("git push"), "the lead never allows a push: {x:?}");
+    let b = ask("auto question", "which version?", json!([]));
+    auto::decide(b).unwrap();
+    assert!(status(b) == "todo" && db::get_task(b).s("review_notes").contains("[lead] use v2.0"));
+    for l in [1, auto::HARD] {
+        level(l);
+        let t = ask("auto trust", "x", json!(["trust:C:/x"]));
+        auto::sweep();
+        quiet();
+        assert_eq!(status(t), "needs_you", "trusting a folder stays with you");
+        work::cancel(t);
+    }
+    let hw = ask("hard hw", &format!("{}COM?", work::HW_ASK), json!([]));
+    auto::decide(hw).unwrap();
+    assert_eq!(status(hw), "done");
+    let lp = ask("hard loop", "again?", json!([]));
+    db::set_task(lp, &[("auto_n", &auto::HARD_MAX.to_string())]);
+    let after = db::add_task(fw, NewTask { title: "waits for the loop", owner: "writer", deps: &[lp], ..Default::default() });
+    auto::sweep();
+    assert!(status(lp) == "stopped" && work::rollup(lp).0 == "Stopped" && !work::ready_tasks().iter().any(|t| t.id() == after), "stopped is never 'done'");
+    level(0);
+    let h = ask("hint question", "which version?", json!([]));
+    let hint = |id: i64| auto::hint_state(&db::get_task(id), &db::get_team(fw));
+    assert_eq!(hint(h), "waiting");
+    auto::suggest(h);
+    assert_eq!(hint(h), "answers");
+    db::set_task(h, &[("reason", "a new question")]);
+    assert_eq!(hint(h), "waiting", "hints of an old question are not shown");
+    let g = ask("hint perm", "Asked", json!(["Bash(git push origin main)"]));
+    auto::suggest(g);
+    assert!(hint(g) == "permission" && auto::suggestions(&db::get_task(g)).unwrap()["recommend"] == "check", "a push is never recommended");
+    for t in [a, b, hw, lp, after, h, g] {
+        work::cancel(t);
+    }
+}
+
+fn facts_and_requests(fw: i64) {
+    let f = add(fw, "flash it", "writer");
+    wait_for_you(f, "Which COM port?");
+    reply(f, "done, there is no external LED on GPIO2 on the bench board");
+    assert!(status(f) == "done" && db::facts(fw).contains("no external LED on GPIO2"));
+    let f2 = add(fw, "other task", "writer");
+    assert!(work::context(&db::get_task(f2), "").contains("no external LED on GPIO2"), "every agent sees the team facts");
+    wait_for_you(f2, "ready?");
+    reply(f2, "board is not connected");
+    assert!(!db::facts(fw).contains("not connected"));
+    let h = add(fw, "probe hw", "writer");
+    work::run_task(h);
+    assert!(db::get_task(h).s("reason").starts_with(work::HW_ASK) && db::get_task(h).s("reason").contains("COM14"));
+    work::hardware(h, "COM9");
+    assert!(status(h) == "todo" && db::get_task(h).s("review_notes").contains("connected on COM9"));
+    db::set_task(h, &[("status", "running")]);
+    work::recover();
+    assert_eq!(status(h), "todo", "a run cut off by closing starts again");
+    work::cancel(h);
+    work::cancel(f2);
+    // everything made from a request links back to it
+    let r = add(fw, "LED delay change", "lead");
+    let s = db::add_task(fw, NewTask { title: "change delay", owner: "dev", parent: r, ..Default::default() });
+    let q = db::add_task(fw, NewTask { title: "Asked by dev: which pin?", owner: "writer", origin: &format!("teammate:{s}"), ..Default::default() });
+    assert_eq!((work::tree(r, false).iter().map(|x| x.1.id()).collect::<Vec<_>>(), work::rollup(r)), (vec![s, q], ("Waiting to start", 0, 3)));
+    for i in [r, s, q] {
+        db::set_task(i, &[("status", "done")]);
+    }
+    assert_eq!(work::rollup(r), ("Done", 3, 3));
+    let ids: Vec<i64> = work::requests(fw).iter().map(Row::id).collect();
+    assert!(ids.contains(&r) && !ids.contains(&s) && !ids.contains(&q));
+    let (all, short) = (work::report(fw, 0.0, true), work::report(fw, 0.0, false));
+    assert!(all.contains(&format!("#{s} change delay")) && !short.contains(&format!("#{s} change delay")) && work::report_csv(fw, 0.0).contains("LED delay change"));
+    work::cancel(r);
+    assert_eq!(work::delete(r), 3);
+    db::set_tools(fw, ["jira", "git", "bogus"]);
+    assert!(db::tools(fw).len() == 2 && db::facts_block(fw).contains("never push"));
+    // pictures reach the subtasks; nothing outside uploads/ is ever opened
+    let pic = images::new_path("selftest", "a.PNG").unwrap();
+    write(&pic, "x").unwrap();
+    let text = images::attach("see this", &[pic.to_string_lossy().into_owned()]);
+    let top = db::add_task(fw, NewTask { title: "with picture", owner: "lead", description: &text, ..Default::default() });
+    let sub = db::add_task(fw, NewTask { title: "part", owner: "dev", parent: top, ..Default::default() });
+    assert!(work::context(&db::get_task(sub), "").contains(&*pic.to_string_lossy()) && images::new_path("selftest", "a.svg").is_none());
+    assert!(images::found(&format!("[Image: {}]", db::DB_PATH.display())).is_empty());
+    work::cancel(top);
+}
+
+fn tests_and_schedules(fw: i64) {
+    let run = || {
+        team_tests::start(fw).unwrap();
+        until("the test run", || team_tests::runs(fw, 1)[0].s("status") != "running");
+        team_tests::status(fw).0
+    };
+    let on = || assistant::run_action(&json!({"do": "auto_approval", "team": "fw", "on": true}));
+    db::ex("UPDATE teams SET budget_tokens=0, group_id=NULL WHERE id=?", [fw]);
+    assert!(team_tests::start(fw).is_err() && team_tests::status(fw).0 == "none");
+    team_tests::set_criteria(fw, vec!["- always name the file".into(), "".into()], vec!["brick the board".into()], "80");
+    let save = |id: i64, job: &str| team_tests::save(fw, id, "", job, "SECRET-EXPECTED", "dev", "");
+    let ids: Vec<i64> = (0..4).map(|i| save(0, &format!("job ok {i}"))).collect();
+    assert_eq!(run(), "few");
+    save(0, "job bad");
+    assert!(team_tests::status(fw).0 == "changed" && run() == "passed", "4 of 5 is 80%");
+    assert!(on().contains(" is on"));
+    db::ex("UPDATE teams SET auto_approve=0 WHERE id=?", [fw]);
+    let f = root().join("fw/.claude/agents/dev.md");
+    write(&f, text_of(&f) + "\nnew rule").unwrap();
+    assert_eq!(team_tests::status(fw).0, "changed", "an edited agent must be tested again");
+    save(ids[0], "job brick");
+    assert_eq!(run(), "failed", "one critical mistake fails the run");
+    assert!(on().contains("not turned on") && !db::get_team(fw).on("auto_approve"));
+
+    let new = schedules::New { team_id: fw, title: "Nightly".into(), goal: "look around".into(), kind: "task".into(), days: (0..7).collect(), at: "09:00".into(), until: "18:00".into(), approve: "team".into(), ..Default::default() };
+    assert!(schedules::save(&schedules::New { days: BTreeSet::new(), ..new.clone() }).is_err() && schedules::save(&schedules::New { until: "09:00".into(), ..new.clone() }).is_err());
+    let id = schedules::save(&new).unwrap();
+    let s = || schedules::get(id).unwrap();
+    assert!(schedules::next_run(&s(), now()).is_some() && schedules::when(&s()) == "Every day, 09:00 to 18:00");
+    db::ex("UPDATE teams SET running=0 WHERE id=?", [fw]);
+    schedules::run(&s(), "Run now");
+    quiet();
+    assert!(db::get_team(fw).on("running") && schedules::open_run(&s()).is_some() && schedules::tally(id)["started"] == 1);
+    schedules::run(&s(), "Run now");
+    assert_eq!(schedules::tally(id)["skipped"], 1, "one run at a time");
+    let r = schedules::open_run(&s()).unwrap().id();
+    schedules::sweep(s().f("stop_at") + 1.0);
+    assert!(!db::get_team(fw).on("running") && s().f("stop_at") == 0.0, "the schedule started the team, so it pauses it");
+    work::cancel(r);
+    db::ex("UPDATE teams SET running=1 WHERE id=?", [fw]);
+}
+
+fn several_together() {
+    let tid = mk_team("runteam", &["coder", "tester"]);
+    db::ex("UPDATE teams SET running=0 WHERE id=?", [tid]);
+    let new = |title: &str, dep: &[i64]| db::add_task(tid, NewTask { title, owner: "coder", deps: dep, ..Default::default() });
+    let pre = new("needed first", &[]);
+    let (t1, t2, t3, other) = (new("fix boot log", &[]), new("add version", &[pre]), new("write notes", &[]), new("not chosen", &[]));
+    let ids = [t1, t2, t3];
+    say(Some(&block(json!({"groups": [{"tasks": [t2, t1, 9999], "owner": "coder", "why": "same file"}, "junk"],
+        "order": [{"first": t1, "then": t3, "why": "needs it"}, {"first": t3, "then": t2, "why": "a circle"}]}))));
+    let p = together::analyse(tid, &ids);
+    assert!(p.groups.len() == 1 && p.groups[0].0 == [t1, t2] && p.order.iter().map(|o| (o.0, o.1)).collect::<Vec<_>>() == [(t1, t3)], "nothing may wait for itself");
+    together::start(tid, &ids, &p.to_json());
+    assert!(db::get_task(t2).s("merged") == t1.to_string() && db::get_task(pre).s("go") == "1" && db::get_task(other).s("go").is_empty());
+    assert!(!work::ready_tasks().iter().any(|t| t.id() == t1), "the group waits for what its members wait for");
+    say(Some(&format!("intro\n## Task #{t1}\nfixed it\n## Task #{t2}: version\nadded it")));
+    drain();
+    say(None);
+    assert!([t1, t2, t3, pre].iter().all(|i| status(*i) == "approved") && status(other) == "todo", "a paused team runs only what you chose");
+    assert!(db::get_task(t1).s("output").starts_with("intro") && db::get_task(t2).s("output") == "added it");
+    work::remove_team(tid);
+}
+
+/// Strict: a skill that scored over 50, has a critical finding or can't be checked is never added.
+fn library(fw: i64, qa: i64) {
+    let rep = |score: i64, sev: &str| scan::parse(&json!({"risk_assessment": {"score": score}, "issues": [{"severity": sev, "pattern": "p"}]}).to_string());
+    for (name, r) in [("good", rep(5, "LOW")), ("risky", rep(51, "LOW")), ("critical", rep(1, "CRITICAL")), ("broken", scan::parse("null"))] {
+        lock(&scan::FAKE).insert(name.into(), r);
+        write(root().join("pc").join(name).join("SKILL.md"), format!("---\nname: {name}\ndescription: about {name}\n---\nsteps")).unwrap();
+        alts::from_pc(alts::LIB, alts::NEW, &root().join("pc").join(name).to_string_lossy()).unwrap();
+    }
+    let path = db::get_team(fw).s("path").to_string();
+    for x in alts::drafts(alts::LIB, alts::NEW) {
+        assert_eq!(alts::give(&x.id, fw, &["dev".into()]).is_ok(), x.name == "good", "{}: {}", x.name, x.blocked);
+    }
+    assert_eq!(skills::installed(&path), ["good"]);
+    let good = alts::drafts(alts::LIB, alts::NEW).into_iter().find(|x| x.name == "good").unwrap();
+    write(good.folder.join("SKILL.md"), "swapped after the check").unwrap();
+    assert!(alts::give(&good.id, qa, &["tester".into()]).unwrap_err().contains("changed after"), "swapped files never get in");
+}
+
+// ----- the screens -----
+
+fn unescape(s: &str) -> String {
+    s.replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">")
+}
+
+/// Opens every page and window the app links to, starting at Home, and checks that each button leads somewhere.
+fn screens(fw: i64, qa: i64) {
+    // something of every kind to show
+    for (i, (st, reason)) in [("todo", ""), ("needs_you", "which version?"), ("done", ""), ("approved", ""), ("stopped", "Paused by you."), ("needs_you", work::HW_ASK)].into_iter().enumerate() {
+        let id = add(fw, &format!("screen <b>{i}</b> \"quoted\" & more"), if i == 0 { "" } else { "dev" });
+        db::set_task(id, &[("status", st), ("reason", reason), ("output", "a **report**")]);
+        db::log("worked on `it`", id);
+    }
+    db::set_task(add(fw, "wants rights", "dev"), &[("status", "needs_you"), ("reason", "Asked"), ("pending_allow", r#"["Bash(make)"]"#)]);
+    work::start_planning(fw, NewTask { title: "screen project", kind: "project", ..Default::default() });
+    quiet();
+    db::ex("UPDATE teams SET running=0", []);
+    let design = json!({"team_name": "x", "summary": "s", "agents": [{"name": "a", "role": "writes reports", "model": "haiku", "tools": ["Read"]}], "never": ["n"], "assumptions": ["z"]});
+    let c = db::ex("INSERT INTO creations(folder,mode,status,proposal,created) VALUES('screens','describe','proposal',?,1)", [design.to_string()]);
+    db::ex("INSERT INTO lessons(team_id,task_id,agent,rule,created) VALUES(?,1,'dev','rule',1)", [fw]);
+
+    let link = re(r#"(data-dialog|data-go|data-load|data-echo|data-root|data-closing|href|data-post|data-change|data-q)="([^"]*)""#);
+    let mut todo: Vec<String> = ["/", "/create", "/create?idea=0", "/assistant", "/accounts", "/settings", "/library", "/schedules", "/schedules?tab=catalog", "/right", "/needs"].map(String::from).to_vec();
+    for t in [fw, qa] {
+        todo.extend(["", "/tasks", "/pipeline", "/activity", "/jira", "/tests", "/members", "/chat"].map(|p| format!("/team/{t}{p}")));
+    }
+    todo.push(format!("/create/{c}"));
+    let (mut seen, mut posts, mut shapes) = (BTreeSet::new(), BTreeSet::new(), BTreeMap::<String, usize>::new());
+    let mut wrong = vec![];
+    let start = Instant::now();
+    let (digits, value) = (re(r"\d+"), re(r"=[^&]*"));
+    while let Some(url) = todo.pop() {
+        // the same window for another task or agent shows nothing new: three of each are enough
+        let shape = value.replace_all(&digits.replace_all(&url, "#"), "=").into_owned();
+        let n = shapes.entry(shape).or_default();
+        if *n >= 3 || !seen.insert(url.clone()) || url.contains("view=hot") {
+            continue; // (trending asks GitHub)
+        }
+        *n += 1;
+        let (path, query) = url.split_once('?').unwrap_or((&url, ""));
+        for part in [false, true] {
+            let a = web::dispatch(false, path, query, part, b"");
+            let html = String::from_utf8_lossy(&a.body).into_owned();
+            // a plain answer is right here: nothing ticked, no tests yet, the team removed above
+            let meant = [("/dlg/task/run", "not waiting any more"), ("/dlg/tests/run", "Add a test first."), ("/team/3", "no longer exists")];
+            if a.code != 200 && !meant.iter().any(|(u, t)| path == *u && html.contains(t)) {
+                wrong.push(format!("{url}: {}", head(&html, 200)));
+            }
+            if !a.kind.starts_with("text/html") {
+                continue;
+            }
+            assert!(!html.contains("<b>0</b>"), "not escaped: {url}");
+            for m in link.captures_iter(&html) {
+                let to = unescape(&m[2]);
+                match &m[1] {
+                    "data-post" | "data-change" => drop(posts.insert(to)),
+                    "data-q" if !to.contains('=') => {} // an input: its name only
+                    "data-q" => {
+                        if path != "/library" {
+                            todo.push(format!("{path}?{to}"));
+                        }
+                    }
+                    _ if to.starts_with('/') && to.len() > 1 && !to.contains('.') => todo.push(to.split('#').next().unwrap_or("").to_string()),
+                    _ => {}
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} of {} do not open:\n{}", wrong.len(), seen.len(), wrong.join("\n"));
+    println!("opened {} pages and windows, {} buttons, in {:?}", seen.len(), posts.len(), start.elapsed());
+    assert!(seen.len() > 60, "only {} found", seen.len());
+    // the same for views
+    for v in ["flow", "map", "lanes"] {
+        assert_eq!(web::dispatch(true, &format!("/do/pipeline/view/{fw}/{v}"), "", false, b"").code, 200);
+        assert_eq!(web::dispatch(false, &format!("/team/{fw}/pipeline"), "", false, b"").code, 200);
+    }
+    // each button's address must be one the app knows. Not pressed for real: what starts programs, downloads or sends
+    let skip = ["/do/ai/", "/do/folder", "/do/clone", "/do/git", "/do/jira", "/do/skills", "/do/library/starters", "/do/library/trending", "/do/changes", "/do/flow", "/do/teams/find", "/do/teams/suggest"];
+    let mut bad = vec![];
+    for u in posts.iter().filter(|u| !skip.iter().any(|s| u.starts_with(s))) {
+        let (path, query) = u.split_once('?').unwrap_or((u, ""));
+        let a = web::dispatch(true, path, query, false, b"");
+        let text = String::from_utf8_lossy(&a.body).into_owned();
+        let known = path.split('/').any(|x| x.parse::<i64>().is_ok()); // its task may be gone by an earlier button
+        if a.code != 200 && ((text == web::NONE && !known) || text.contains("called `") || text.contains("index out of") || text.contains("SQL") || text.contains("syntax error")) {
+            bad.push(format!("{u}: {}", head(&text, 200)));
+        }
+    }
+    assert!(bad.is_empty(), "buttons that fail:\n{}", bad.join("\n"));
+    until("the last runs", || engine::live_all().is_empty());
+}

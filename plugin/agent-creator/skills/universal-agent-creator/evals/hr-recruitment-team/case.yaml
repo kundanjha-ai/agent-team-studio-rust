@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: hr-recruitment-team
+expected_outcome: |
+  A small HR agent team (lead + few specialists) with real Claude Code agent files, least-privilege tools, a hard human-approval gate on candidate emails, resume-privacy rules, GitHub research with verified stars, and an honest validation report noting Outlook integration needs setup.

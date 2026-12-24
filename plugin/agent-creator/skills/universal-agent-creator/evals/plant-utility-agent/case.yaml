@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: plant-utility-agent
+expected_outcome: |
+  A single subagent (not an unnecessary team) with domain-specific instructions for utility KPIs and anomaly flagging, read-mostly tools scoped to the logs folder, advisory-only rules, a custom domain skill, and validation including a sample report.
