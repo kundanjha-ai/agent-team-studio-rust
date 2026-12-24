@@ -8,7 +8,7 @@ use std::sync::{LazyLock, Mutex};
 
 pub const MAX_SCORE: i64 = 50;
 const TIMEOUT: u64 = 600; // seconds for one skill; the largest one so far (pptx) takes about 70
-pub const MISSING: &str = "The skill scanner (SkillSpector) isn't installed. Run setup.bat (Linux: setup.sh) once, then try again.";
+pub const MISSING: &str = "The skill scanner (SkillSpector) isn't installed. Run setup.bat (Linux and Mac: setup.sh) once, then try again.";
 const RULE: &str = "- Before installing any skill, plugin or MCP server, run `skillspector scan <source> --no-llm`. If the score is over 50 or \
     there is any CRITICAL finding, do not install and tell the user.";
 pub const BLOCKED: &str = "_blocked_skills";

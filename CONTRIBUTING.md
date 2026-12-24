@@ -35,7 +35,7 @@ add `--no-default-features` to the cargo commands.
 | How Claude Code and other AIs are started | `src/engine.rs`, `src/ai.rs` |
 | Auto-approval | `src/auto.rs` |
 | The database | `src/db.rs` |
-| Setup | `scripts/setup.ps1` (Windows), `setup.sh` (Linux) |
+| Setup | `scripts/setup.ps1` (Windows), `setup.sh` (Linux and Mac) |
 
 ## Send a change
 
@@ -52,14 +52,14 @@ add `--no-default-features` to the cargo commands.
 4. Commit, then upload the branch to your fork: `git push -u origin fix/short-name`.
 5. Open a pull request to `main` that says what changed and why. For a visible change, add a screenshot.
 
-GitHub runs the checks on Windows and Linux for every pull request, also from forks. They need no secrets, and the check named
+GitHub runs the checks on Windows and Linux for every pull request, also from forks. The Mac check is started by hand (Actions → Mac). They need no secrets, and the check named
 **passed** must be green before a merge. For your first pull
 request, a maintainer may have to start them.
 
 ## Rules
 
 - **Never commit** `data/`, databases, `.env`, accounts, keys or tokens. Check `git status` before each commit.
-- Keep it working on Windows **and** Linux: use `Path` for paths, and don't call Windows-only programs without another way for Linux.
+- Keep it working on Windows, Linux **and** Mac: use `Path` for paths, and don't call Windows-only programs without another way for Linux.
 - Put text from users, agents and files on a page only through the helpers in `src/web/html.rs`, which escape it.
 - Avoid new dependencies. If you need one, say why in the pull request.
 - Don't loosen the safety limits (the `NEVER` list in `src/auto.rs`, the skill check in `src/scan.rs`) without discussing it in an issue first.

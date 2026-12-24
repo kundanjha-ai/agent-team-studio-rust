@@ -2,7 +2,7 @@
 name = "agent-team-studio"
 version = "0.1.0"
 edition = "2024"
-description = "Build and run your own AI agent teams. Pure Rust, for Windows and Linux."
+description = "Build and run your own AI agent teams. Pure Rust, for Windows, Linux and Mac."
 license = "MIT"
 repository = "https://github.com/kundanjha-ai/agent-team-studio-rust"
 rust-version = "1.92"

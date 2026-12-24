@@ -7,8 +7,8 @@ To install it, see the [README](../README.md).
 Double-click **Agent Team Studio (Rust)** on your desktop, or `start.bat` in the app folder. The Agent Team Studio window opens.
 Closing the window closes the app.
 
-**Linux:** run `bash start.sh`. The app opens in your browser at http://127.0.0.1:8090. Press Ctrl+C in the terminal to stop it.
-For a desktop window instead: `sudo apt install libgtk-3-dev libwebkit2gtk-4.1-dev`, then `bash setup.sh --window` and `bash start.sh --window`.
+**Linux and Mac:** run `bash start.sh`. The app opens in your browser at http://127.0.0.1:8090. Press Ctrl+C in the terminal to stop it.
+For a desktop window instead, on Linux: `sudo apt install libgtk-3-dev libwebkit2gtk-4.1-dev`, then `bash setup.sh --window` and `bash start.sh --window`.
 
 If the window doesn't appear, run `start.bat --browser` from PowerShell and open http://127.0.0.1:8090 in your browser.
 
@@ -81,7 +81,7 @@ On the team screen:
   code folder, then press **Add as tasks**.
   On a Jira task's page you can **post a comment** (optionally with the agent's report) or **move the issue** to another status.
   Nothing is sent to Jira unless you press those buttons. The token is kept in your system's credential store
-  (Windows Credential Manager), never in the app folder, so it is never shared along with the app.
+  (Windows Credential Manager, or the Keychain on a Mac), never in the app folder, so it is never shared along with the app.
   Environment variables `JIRA_URL`, `JIRA_EMAIL` and `JIRA_API_TOKEN` also work.
 - **Projects and planning:** press **New project** and describe what to build. The lead plans it like a senior
   engineer: acceptance criteria, risks, test cases, then tasks and subtasks assigned to teammates (code → test,

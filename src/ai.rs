@@ -148,6 +148,9 @@ pub fn signed_in(a: &Row) -> Option<bool> {
     match a.s("kind") {
         "claude" => {
             let base = own.clone().unwrap_or_else(|| std::env::var_os("CLAUDE_CONFIG_DIR").map_or_else(|| home().join(".claude"), PathBuf::from));
+            if cfg!(target_os = "macos") && own.is_some() && !base.join(".credentials.json").exists() {
+                return None; // Claude Code keeps its logins in the Keychain there
+            }
             // the normal login may sit in the system's key store
             Some(base.join(".credentials.json").exists() || (own.is_none() && which("claude").is_some()))
         }
@@ -181,6 +184,27 @@ pub fn login(a: &Row) -> Res<()> {
         let mut parts: Vec<String> = env(Some(a)).iter().map(|(k, v)| format!("{k}={}", quote(v))).collect();
         parts.push(login_cmd(kind).into());
         let line = parts.join(" ");
+        if cfg!(target_os = "macos") {
+            let mut c = cmd("osascript");
+            c.args([
+                "-e",
+                "on run a",
+                "-e",
+                "tell application \"Terminal\"",
+                "-e",
+                "activate",
+                "-e",
+                "do script (item 1 of a)",
+                "-e",
+                "end tell",
+                "-e",
+                "end run",
+            ]);
+            c.arg(&line);
+            if capture(c, 60).is_ok_and(|d| d.code == 0) {
+                return Ok(());
+            }
+        }
         for (term, flag) in [("x-terminal-emulator", "-e"), ("gnome-terminal", "--"), ("konsole", "-e"), ("xfce4-terminal", "-x"), ("xterm", "-e")] {
             if which(term).is_some() {
                 cmd(term).args([flag, "bash", "-c", &format!("{line}; exec bash")]).spawn().map_err(|e| e.to_string())?;

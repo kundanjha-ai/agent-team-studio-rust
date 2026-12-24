@@ -138,11 +138,21 @@ fn needs(x: &Row) -> Html {
     } else if why.starts_with(work::HW_ASK) {
         h!(
             r#"<div class="row low">{}{}{}</div>{}"#,
-            input("port", "Port", "").ph(if cfg!(windows) { "e.g. COM9" } else { "e.g. /dev/ttyUSB0" }).sty("width:150px"),
+            input("port", "Port", "")
+                .ph(if cfg!(windows) {
+                    "e.g. COM9"
+                } else if cfg!(target_os = "macos") {
+                    "e.g. /dev/cu.usbserial-10"
+                } else {
+                    "e.g. /dev/ttyUSB0"
+                })
+                .sty("width:150px"),
             btn("Connected", "usb").post(format!("/do/task/board/{id}/1")),
             btn("Not connected: skip the test", "usb_off").cls("outline").post(format!("/do/task/board/{id}/0")),
             small(if cfg!(windows) {
                 "Use a USB data cable; the port shows in Device Manager → Ports (COM & LPT)."
+            } else if cfg!(target_os = "macos") {
+                "Use a USB data cable; list the ports with: ls /dev/cu.usb*"
             } else {
                 "Use a USB data cable; list the ports with: ls /dev/ttyUSB* /dev/ttyACM*"
             })

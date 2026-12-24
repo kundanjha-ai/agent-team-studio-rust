@@ -6,7 +6,7 @@
 **Build your own AI team on your PC. No code needed, and it asks you before risky steps.**
 
 Say what your work is. The Studio designs a team of AI agents for it, and the team plans, does and checks your tasks while you watch
-on a board. One Rust program for **Windows and Linux**, with your own Claude Code login. No API key is needed.
+on a board. One Rust program for **Windows, Linux and Mac**, with your own Claude Code login. No API key is needed.
 
 This is the Rust version of the Python Agent Team Studio: the same screens, features and rules.
 
@@ -47,10 +47,22 @@ bash start.sh
 The app opens in your browser at http://127.0.0.1:8090. For a desktop window: `sudo apt install libgtk-3-dev libwebkit2gtk-4.1-dev`,
 then `bash setup.sh --window` and `bash start.sh --window`.
 
+**Mac (new, not tried much yet):** needs [Rust](https://rustup.rs) 1.92 or newer, Python 3.12 or newer and [Claude Code](https://claude.com/claude-code)
+(run `claude` once to sign in).
+
+```bash
+xcode-select --install
+brew install python
+bash setup.sh
+bash start.sh
+```
+
+It opens in your browser, as on Linux. The first time you browse for a folder or sign in to an AI, macOS may ask for permission.
+
 | Option | What it does |
 |---|---|
-| `--browser` | Use your web browser instead of the window (Linux: the default) |
-| `--window` | Linux: open the desktop window |
+| `--browser` | Use your web browser instead of the window (Linux and Mac: the default) |
+| `--window` | Linux and Mac: open the desktop window (build it with `bash setup.sh --window`) |
 | `--no-open` | Don't open the browser |
 | `STUDIO_PORT` | Another port than 8090. If a port is taken, the next free one of ten is used |
 | `STUDIO_DB` | Another database file than `data/studio.db` |

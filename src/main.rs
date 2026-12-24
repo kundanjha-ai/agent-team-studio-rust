@@ -1,5 +1,5 @@
 //! Agent Team Studio: build and run your own AI agent teams, in a desktop window.
-//!   agent-team-studio             the desktop window (on Linux: your browser, unless you add --window)
+//!   agent-team-studio             the desktop window (on Linux and Mac: your browser, unless you add --window)
 //!   agent-team-studio --browser   in your browser at http://127.0.0.1:8090 (STUDIO_PORT changes the port; --no-open: don't open it)
 //! This file only starts the app: the screens are in web/, the logic is in the other files.
 #![cfg_attr(not(test), windows_subsystem = "windows")]
@@ -180,9 +180,9 @@ fn window(url: &str) -> Res<()> {
             *to = home().join("Downloads").join(if name.is_empty() { "download".into() } else { name });
             true
         });
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     let view = b.build(&win);
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     let view = {
         use tao::platform::unix::WindowExtUnix;
         use wry::WebViewBuilderExtUnix;

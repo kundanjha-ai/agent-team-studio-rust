@@ -439,7 +439,13 @@ fn connect() -> Res<Reply> {
         h!(
             r#"<h2>Connect Jira</h2><div class="t14 tx2">Each person connects with <b>their own</b> Jira account. Use your Jira Cloud address, your Atlassian email and an <b>API token</b> (id.atlassian.com → Security → API tokens). The address and email are saved in this app; the token goes to your system's credential store ({}), never into a file. It is not shared with anyone you share the app with.</div>
 {}{}<div class="row nw low">{}{}</div>{}<div class="row">{}<span class="sp"></span>{}{}</div>"#,
-            if cfg!(windows) { "Windows Credential Manager" } else { "the desktop keyring" },
+            if cfg!(windows) {
+                "Windows Credential Manager"
+            } else if cfg!(target_os = "macos") {
+                "the Keychain"
+            } else {
+                "the desktop keyring"
+            },
             input("url", "Jira address", &c.url).ph("https://yourcompany.atlassian.net"),
             input("email", "Email", &c.email).a("autocomplete", "off"),
             input("token", if on { "API token (leave empty to keep the saved one)" } else { "API token" }, "")

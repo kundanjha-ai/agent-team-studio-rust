@@ -1,0 +1,30 @@
+name: Mac
+# Started by hand: Mac computers use up ten times the free minutes of a private repository
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: always
+defaults:
+  run:
+    shell: bash
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
+      - run: cargo clippy --locked --all-targets -- -D warnings # with the window
+      - name: Logic with a fake AI, then every page (no tokens)
+        run: cargo test --locked
+      - run: bash setup.sh # a new user's first steps, as in the README
+      - run: .scanner/bin/skillspector --help
+      - name: start.sh works
+        run: |
+          bash start.sh --no-open & app=$!
+          curl --retry 20 --retry-delay 1 --retry-connrefused -sf http://127.0.0.1:8090/ -o page.html
+          kill $app
+          grep -q "Agent Team Studio" page.html

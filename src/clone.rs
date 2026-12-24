@@ -233,7 +233,7 @@ pub fn clone(link: &str, into: &str, branch: &str, job: &Job) -> Res<(PathBuf, V
     }
     let to = target(&url, into)?;
     if which("git").is_none() {
-        return Err("Git is not installed on this PC. Install it (git-scm.com, or your Linux package manager), then start the Studio again.".into());
+        return Err("Git is not installed on this PC. Install it (git-scm.com, on a Mac: xcode-select --install, on Linux: your package manager), then start the Studio again.".into());
     }
     std::fs::create_dir_all(to.parent().unwrap_or(&to)).map_err(|e| e.to_string())?;
     job.say("Connecting… If a Git sign-in window opened, sign in there. It also opens when the link is wrong.");

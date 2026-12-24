@@ -370,7 +370,7 @@ pub fn open_path(what: &str) {
         c.arg("url.dll,FileProtocolHandler");
         c
     } else {
-        cmd("xdg-open")
+        cmd(if cfg!(target_os = "macos") { "open" } else { "xdg-open" })
     };
     let _ = c.arg(what).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
 }
@@ -381,6 +381,14 @@ pub fn pick_folder(title: &str, start: &Path) -> Option<PathBuf> {
     let _ = std::fs::create_dir_all(start);
     if cfg!(test) {
         return None;
+    }
+    if cfg!(target_os = "macos") {
+        // rfd's box works there only from the main thread of a windowed program
+        let mut c = cmd("osascript");
+        let ask = "return POSIX path of (choose folder with prompt (item 1 of a) default location (POSIX file (item 2 of a)))";
+        c.args(["-e", "on run a", "-e", "activate", "-e", ask, "-e", "end run", title]).arg(start);
+        let got = capture(c, 600).ok().filter(|d| d.code == 0)?.out;
+        return Some(PathBuf::from(got.trim_end_matches('\n'))).filter(|p| p.is_dir());
     }
     rfd::FileDialog::new().set_title(title).set_directory(start).pick_folder()
 }
@@ -399,6 +407,8 @@ pub fn folder_field(label: &str, value: &str) -> Html {
         r#"<div class="row low">{}{}</div>{}"#,
         input("workdir", label, value).cls("grow").sty("min-width:220px").ph(if cfg!(windows) {
             r"Empty = the team folder. e.g. E:\projects\my_firmware"
+        } else if cfg!(target_os = "macos") {
+            "Empty = the team folder. e.g. /Users/me/projects/my_firmware"
         } else {
             "Empty = the team folder. e.g. /home/me/projects/my_firmware"
         }),
