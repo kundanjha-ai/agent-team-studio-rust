@@ -107,6 +107,14 @@ fn script(r: &Run, out: &mut Out) -> String {
     }
     if r.key.starts_with("create-") {
         assert!(r.plan, "the interview is read-only");
+        if has("Make this team smaller") {
+            assert!(r.resume == "s1" && has("jd-checker"), "it sees the design as edited");
+            let mut d = work::parse_json(p.split("Merge teammates").next().unwrap()).unwrap();
+            d["agents"].as_array_mut().unwrap().pop();
+            d["summary"] = json!("smaller");
+            return block(d);
+        }
+        assert!(r.resume == "s1" || has("exactly 2 teammates"), "the chosen size is in the first message");
         return if has("plant staff") {
             block(
                 json!({"team_name": "hr", "summary": "s", "agents": [{"name": "jd-writer", "role": "JDs", "model": "haiku", "tools": ["Read", "Write"]}], "ask_first": [], "never": ["send email"],
@@ -463,14 +471,20 @@ fn groups_and_meetings(fw: i64) -> i64 {
 }
 
 fn create_team() {
-    assert!(creator::rewrite("make videos of the mahabharat story").unwrap().starts_with("Goal"));
-    let id = creator::start("new-hr-team", "guided", "I'm in HR").unwrap();
+    assert!(creator::rewrite("make videos of the mahabharat story", "small").unwrap().starts_with("Goal"));
+    let id = creator::start("new-hr-team", "guided", "small", "I'm in HR").unwrap();
     until("the interview", || creator::get(id).unwrap().s("status") == "interview");
     quiet();
     creator::reply(id, "plant staff");
     until("the design", || creator::get(id).unwrap().s("status") == "proposal");
     quiet();
     let mut d = creator::get(id).unwrap().json("proposal");
+    d["agents"].as_array_mut().unwrap().push(json!({"name": "jd-checker", "role": "checks", "model": "haiku", "tools": ["Read"]}));
+    creator::smaller(id, &d);
+    until("the smaller design", || creator::get(id).unwrap().json("proposal")["summary"] == "smaller");
+    quiet();
+    let mut d = creator::get(id).unwrap().json("proposal");
+    assert_eq!(d["agents"].as_array().unwrap().len(), 1);
     d["agents"][0]["model"] = json!("sonnet");
     d["trust"] = json!(true);
     creator::build(id, d);
@@ -799,7 +813,7 @@ fn screens(fw: i64, qa: i64) {
     work::start_planning(fw, NewTask { title: "screen project", kind: "project", ..Default::default() });
     quiet();
     db::ex("UPDATE teams SET running=0", []);
-    let design = json!({"team_name": "x", "summary": "s", "agents": [{"name": "a", "role": "writes reports", "model": "haiku", "tools": ["Read"]}], "never": ["n"], "assumptions": ["z"]});
+    let design = json!({"team_name": "x", "summary": "s", "agents": [{"name": "a", "role": "writes reports", "model": "haiku", "tools": ["Read"]}, {"name": "b", "role": "reviews", "model": "haiku", "tools": ["Read"]}], "never": ["n"], "assumptions": ["z"]});
     let c = db::ex("INSERT INTO creations(folder,mode,status,proposal,created) VALUES('screens','describe','proposal',?,1)", [design.to_string()]);
     db::ex("INSERT INTO lessons(team_id,task_id,agent,rule,created) VALUES(?,1,'dev','rule',1)", [fw]);
 
@@ -856,6 +870,7 @@ fn screens(fw: i64, qa: i64) {
     assert!(wrong.is_empty(), "{} of {} do not open:\n{}", wrong.len(), seen.len(), wrong.join("\n"));
     println!("opened {} pages and windows, {} buttons, in {:?}", seen.len(), posts.len(), start.elapsed());
     assert!(seen.len() > 60, "only {} found", seen.len());
+    assert!(posts.contains(&format!("/do/create/smaller/{c}")), "Make it smaller shows for two or more teammates");
     // the same for views
     for v in ["flow", "map", "lanes"] {
         assert_eq!(web::dispatch(true, &format!("/do/pipeline/view/{fw}/{v}"), "", false, b"").code, 200);

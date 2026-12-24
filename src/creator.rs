@@ -91,8 +91,8 @@ const REWRITE: &str = "Rewrite a person's rough description of an AI agent team 
 turn into the best team. Keep every fact they gave (names, tools, accounts, folders, lengths, formats).
 If they wrote little (even just a job title such as \"I am a firmware developer\"), fill every section with what a
 person in that job normally needs, as sensible defaults marked \"(default)\". Never write \"not given\".
-Always propose the teammates: 3 to 6 specialist roles that together cover the whole job, each with a short
-kebab-case name, what it does, and what it must never do without asking.
+{SIZE}
+Always propose the teammates, each with a short kebab-case name, what it does, and what it must never do without asking.
 Use exactly these headings, short bullet points, plain words, the same language as the person:
 Goal
 Teammates (name - what it does - never without asking)
@@ -108,9 +108,29 @@ Reply with the brief only, no preamble.
 The person's description:
 ";
 
+/// Team sizes to choose from: (value, label).
+pub const SIZES: [(&str, &str); 3] = [("solo", "Solo: 1 worker"), ("small", "Small: 1 worker + 1 reviewer"), ("full", "Full: 3 to 5 specialists")];
+
+/// What the chosen size means for the design. No size chosen (the Assistant): small, unless the request asks for more.
+fn size_rule(size: &str) -> &'static str {
+    match size {
+        "solo" => "Team size: exactly 1 teammate who does the whole job. No reviewer. This wins over any roles listed in the request.",
+        "small" => {
+            "Team size: exactly 2 teammates, one who does the whole job and one read-only reviewer. This wins over any roles listed in the \
+             request: merge them into the worker."
+        }
+        "full" => {
+            "Team size: 3 to 5 teammates, a reviewer included. Each needs a different skill, different permissions or an independent check; \
+             merge roles that overlap."
+        }
+        _ => "Team size: 1 worker and 1 read-only reviewer, unless the request itself asks for more teammates or names them.",
+    }
+}
+
 /// Better version of a team description, for the person to check before Design my team. Read-only Claude call.
-pub fn rewrite(text: &str) -> Res<String> {
-    let r = engine::run(Run { cwd: db::TEAMS_DIR.to_string_lossy().into(), prompt: format!("{REWRITE}{}", text.trim()), plan: true, ..Default::default() });
+pub fn rewrite(text: &str, size: &str) -> Res<String> {
+    let prompt = format!("{}{}", REWRITE.replace("{SIZE}", size_rule(size)), text.trim());
+    let r = engine::run(Run { cwd: db::TEAMS_DIR.to_string_lossy().into(), prompt, plan: true, ..Default::default() });
     if !r.error.is_empty() || r.text.trim().is_empty() {
         return Err(if r.error.is_empty() { "No answer from Claude".into() } else { r.error });
     }
@@ -143,8 +163,8 @@ pub fn resolve_folder(folder: &str) -> PathBuf {
     if f.is_absolute() { f } else { db::TEAMS_DIR.join(f) }
 }
 
-/// mode: 'guided' (it interviews you) or 'describe' (designs straight away with stated assumptions).
-pub fn start(folder: &str, mode: &str, text: &str) -> Res<i64> {
+/// mode: 'guided' (it interviews you) or 'describe' (designs straight away with stated assumptions). size: see SIZES.
+pub fn start(folder: &str, mode: &str, size: &str, text: &str) -> Res<i64> {
     let folder = resolve_folder(folder);
     std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
     let f = folder.to_string_lossy();
@@ -160,8 +180,9 @@ pub fn start(folder: &str, mode: &str, text: &str) -> Res<i64> {
          write or change any files yet: the user reviews the design in the app first.\nYou are running inside the Agent Team Studio app, not an \
          interactive Claude Code window. The app writes nothing until\nthe user presses its \"Build this team\" button, and then it gives you \
          write access and installs the files.\nSo never tell the user to leave plan mode, press Shift+Tab, approve permissions, or copy files by \
-         hand; if they ask\nyou to \"go ahead\" or \"provide access\", tell them to review the design and press \"Build this team\".\n{PROPOSAL}\n\n\
-         My request:\n{text}"
+         hand; if they ask\nyou to \"go ahead\" or \"provide access\", tell them to review the design and press \"Build this team\".\n{PROPOSAL}\n{}\n\n\
+         My request:\n{text}",
+        size_rule(size)
     );
     let shown = text.to_string();
     bg(id, move || turn(id, &shown, first));
@@ -171,6 +192,18 @@ pub fn start(folder: &str, mode: &str, text: &str) -> Res<i64> {
 pub fn reply(id: i64, text: &str) {
     let t = text.to_string();
     bg(id, move || turn(id, &t, t.clone()));
+}
+
+/// Ask for the same design, as edited so far, with fewer teammates.
+pub fn smaller(id: i64, design: &Value) {
+    let p = format!(
+        "Make this team smaller. This is the design now, with my edits:\n```json\n{design}\n```\n\
+         Merge teammates whose work one teammate can do, and drop those the job does not really need. Use at least one teammate fewer; \
+         one worker and one read-only reviewer is enough for most jobs. A teammate that takes over work also gets the tools and skills \
+         it needs from the merged ones. Keep every rule in ask_first and never, and keep everything else unless a merge changes it. \
+         Don't ask questions: reply with the whole new design ONLY, in one ```json block with the same fields."
+    );
+    bg(id, move || turn(id, "Make this team smaller.", p));
 }
 
 fn bg(id: i64, f: impl FnOnce() + Send + 'static) {

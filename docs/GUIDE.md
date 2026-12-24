@@ -18,12 +18,18 @@ If the window doesn't appear, run `start.bat --browser` from PowerShell and open
    No idea what to ask for? **Suggest a team** reads your Studio work, Claude Code messages and memory, and proposes teams.
 2. **Step 1, the folder:** type a short name, for example `HR_Team`.
    The team is created in `data/teams` (older installs: `teams`).
-3. **Step 2, how:** choose one of three ways:
+3. **Step 2, how:** first choose the **Team size**. More teammates use more tokens on every task, so start small:
+   - **Solo:** one worker. Good for reports, emails and small fixes.
+   - **Small** (already chosen): one worker and one reviewer. Right for most daily work.
+   - **Full:** 3 to 5 specialists, for big jobs that need different skills.
+
+   Then choose one of three ways:
    - **Describe it:** write in your own words what the team should do and what it must never do without you.
    - **Templates:** pick a starting point (Firmware, QA, HR, Plant, Sales, Support, Finance and more), edit the text if you like.
    - **Guided:** the Agent Creator asks you questions in a chat, like a short interview.
 4. **Review the design:** you see the proposed members, their models and tools, and what must ask you first.
    - Change anything directly, or type a change in the chat box and it redesigns.
+   - Too many members? Press **Make it smaller**: it merges roles that overlap and shows you the new design.
    - Each member has a **Skills** line with suggestions. Remove any, or press **Add skill** to choose from your library, a GitHub link
      or a skill folder on this PC.
 5. Press **Build this team**. It takes a few minutes. A card under **New team** shows its progress on every page;

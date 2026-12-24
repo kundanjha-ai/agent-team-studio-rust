@@ -48,7 +48,7 @@ Pick the **simplest structure that does the job**, and say why:
 | Team: Lead + specialists | Work must be split, sequenced, cross-checked and merged |
 | Hierarchical team | Large scope with sub-teams (rare — justify it) |
 
-Every agent must earn its place: a distinct responsibility, different tools/permissions, or an independent check (e.g. a reviewer separate from the author). Merge agents whose jobs overlap. 3–6 specialists covers most teams; more than 8 needs a strong reason.
+Every agent must earn its place: a distinct responsibility, different tools/permissions, or an independent check (e.g. a reviewer separate from the author). Merge agents whose jobs overlap. Start with the fewest: one worker plus a read-only reviewer covers most daily work. Go to 3–5 only when the job needs different skills or permissions; more than 5 needs a strong reason. If the user chose a team size, keep to it.
 
 For each agent define: name (kebab-case), role, primary objective, responsibilities, scope (in/out), domain expertise, skills, tools, inputs, outputs, workflow steps, dependencies, communication/handoff format, escalation conditions, quality criteria, restrictions & permissions. For teams, also split **Lead-only tasks** (planning, assignment, final review, conflict resolution, approval requests) from **delegable tasks**.
 

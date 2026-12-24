@@ -53,11 +53,13 @@ pub fn start(r: &Form) -> Res<Reply> {
             btn("Next", "").post("/do/create/next")
         )),
         step(2, "auto_awesome", "How do you want to create it?", h!(
-            r#"<div class="row g16"><span class="tx2 t14">Does this team need:</span>{}<span class="muted t12">Only what you tick is added. You can change it later in Settings.</span></div><div>{}</div><div>{}</div>
+            r#"<div class="row g16"><span class="tx2 t14">Team size:</span>{}<span class="muted t12">Small is right for most work. More teammates use more tokens on every task.</span></div>
+<div class="row g16"><span class="tx2 t14">Does this team need:</span>{}<span class="muted t12">Only what you tick is added. You can change it later in Settings.</span></div><div>{}</div><div>{}</div>
 <div class="col" data-show="tab=desc|guided"><div class="col g4"><div class="t14 tx2" data-show="tab=desc">Describe the team in your own words</div><div class="t14 tx2" data-show="tab=guided">Tell the Agent Creator about your job and what you want help with</div>{}</div>{}</div>
 <div class="col" data-show="tab=desc"><div class="muted t12">It designs straight away using sensible defaults, and lists them for you to check.</div><div class="row">{}<span data-show="old!=">{}</span>{}</div></div>
 <div class="col" data-show="tab=guided"><div class="muted t12">It asks you questions in a chat, like an interview, then shows the design.</div><div>{}</div></div>
 <div class="col" data-show="tab=tpl"><div class="muted t12">Pick a starting point. You can edit the text before designing.</div><div class="row g12" style="align-items:stretch">{}</div></div><div>{}</div>"#,
+            seg_field("size", &creator::SIZES, "small"),
             each(db::TOOLS, |(k, l)| check("need", l, tools.split(',').any(|x| x == k)).value(k).into_html()), group_picker(0).sty("max-width:300px"),
             seg_field("tab", &[("desc", "Describe it"), ("tpl", "Templates"), ("guided", "Guided (questions)")], "desc"),
             area("text", "", &text).a("aria-label", "What the team should do").a("rows", "5").ph("What work it should do, for whom, what it must never do without you. e.g. I'm the HR manager at a 300-person plant. I want help with hiring."), pics("studio"),
@@ -199,7 +201,7 @@ fn review(c: &db::Row) -> Html {
         )
     };
     h!(
-        r#"<div class="panel col g12 p16"><h2>Review the design</h2>{}<div class="tx2">{}</div>{}<div class="b mt8">Members</div>{}<div>{}</div>{}{}{}
+        r#"<div class="panel col g12 p16"><h2>Review the design</h2>{}<div class="tx2">{}</div>{}<div class="b mt8">Members</div>{}<div class="row">{}{}</div>{}{}{}
 <div class="muted t12">Want something different? Type it in the box above instead, and it redesigns.</div><div class="warn t12">Building uses roughly 100–200K tokens: it writes the files and validates them. Adding skills uses no tokens.</div>{}<div>{}</div></div>"#,
         input("team_name", "Team name", &t("team_name")).sty("width:384px;max-width:100%"),
         t("summary"),
@@ -210,6 +212,11 @@ fn review(c: &db::Row) -> Html {
         )),
         each(d["agents"].as_array().into_iter().flatten().enumerate(), member),
         btn("Add member", "person_add").flat().post(format!("/do/create/member/{id}")),
+        when(d["agents"].as_array().is_some_and(|a| a.len() > 1), || btn("Make it smaller", "compress")
+            .flat()
+            .post(format!("/do/create/smaller/{id}"))
+            .tip("Redesigns it with fewer teammates by merging roles that overlap. Uses one Claude reply; nothing is built yet.")
+            .into_html()),
         each(LISTS, |(k, l)| area(k, &format!("{l} (one per line)"), &work::texts(&d[k]).join("\n")).into_html()),
         number("pass_mark", "Pass mark for its tests, in %", team_tests::mark_of(&t("pass_mark")), 1, 100)
             .sty("width:256px")
@@ -345,7 +352,7 @@ pub fn act(p: &[&str], r: &Form) -> Res<Do> {
             if r.s("text").chars().count() < 15 {
                 return Err("Write a few lines first: what the team should do.".into());
             }
-            let better = creator::rewrite(r.s("text")).map_err(|e| format!("Could not rewrite: {e}"))?;
+            let better = creator::rewrite(r.s("text"), r.s("size")).map_err(|e| format!("Could not rewrite: {e}"))?;
             Ok(d.set("old", r.raw("text")).set("text", &better).ok("Rewritten: check it, answer the open questions, then press Design my team."))
         }
         ["unwrite"] => Ok(d.set("text", r.raw("old")).set("old", "")),
@@ -359,8 +366,8 @@ pub fn act(p: &[&str], r: &Form) -> Res<Do> {
                 .iter()
                 .map(|(k, l)| format!("{l}: {}", if need.iter().any(|n| n == k) { "yes, the team uses it" } else { "no, do not add it" }))
                 .collect();
-            let id =
-                creator::start(&folder, if *mode == "guided" { "guided" } else { "describe" }, &format!("{}\n\nTools: {}", take(r, "text"), tools.join("; ")))?;
+            let text = format!("{}\n\nTools: {}", take(r, "text"), tools.join("; "));
+            let id = creator::start(&folder, if *mode == "guided" { "guided" } else { "describe" }, r.s("size"), &text)?;
             db::set_setting(&format!("create_tools:{id}"), &need.join(","));
             let g = db::group_id(r.s("group")).filter(|g| *g > 0);
             db::set_setting(&format!("create_group:{id}"), &g.map_or(String::new(), |g| g.to_string()));
@@ -415,6 +422,10 @@ pub fn act(p: &[&str], r: &Form) -> Res<Do> {
                     list.remove(n(1));
                 }
                 "skills" if n(0) < agents.len() => {}
+                "smaller" if agents.len() > 1 => {
+                    creator::smaller(id, &x);
+                    return Ok(again(id));
+                }
                 "build" => {
                     if agents.is_empty() || agents.iter().any(|a| work::text(&a["name"]).is_empty()) {
                         return Err("Every member needs a name, and a team needs at least one member.".into());

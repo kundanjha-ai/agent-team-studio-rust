@@ -127,7 +127,7 @@ fn act(a: &Value) -> Res<String> {
     match what.as_str() {
         "create_team" => {
             let (name, d) = (need("name")?, s("description"));
-            let id = creator::start(&name, "describe", if d.is_empty() { &name } else { &d })?;
+            let id = creator::start(&name, "describe", "", if d.is_empty() { &name } else { &d })?;
             return Ok(format!("Started designing team **{name}**. Review it and press Build: [open](/create/{id})"));
         }
         "update_studio" => {
