@@ -48,7 +48,7 @@ fn short(text: &str, n: usize) -> String {
 
 fn studio() -> Vec<String> {
     let mut out = vec![];
-    for t in q("SELECT * FROM teams ORDER BY name", []) {
+    for t in q("SELECT * FROM teams WHERE solo=0 ORDER BY name", []) {
         let ag: Vec<String> = T::agents(t.s("path")).iter().map(|a| format!("{} ({})", a.name, short(&a.description, 80))).collect();
         out.push(format!("- Team I already have: {}: {}", t.s("name"), ag.join(", ")));
         let tasks = q("SELECT title FROM tasks WHERE team_id=? ORDER BY id DESC LIMIT 25", [t.id()]);

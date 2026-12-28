@@ -13,12 +13,14 @@ mod jira;
 mod library;
 mod meetings;
 mod members;
+mod mine;
 mod pipeline;
 mod ready;
 mod schedules;
 mod settings;
 mod side;
 mod skills;
+mod solo;
 mod task;
 mod tasks;
 mod team;
@@ -225,6 +227,7 @@ fn get(p: &[&str], r: &Form) -> Res<Reply> {
         ["group", g] => teams::group(id(g)),
         ["library"] => library::page(r),
         ["schedules"] => schedules::page(r),
+        ["solo"] => solo::page(),
         ["create"] => create::start(r),
         ["create", "ready", i] => ready::page(i),
         ["create", c] => create::page(id(c), r),
@@ -235,7 +238,9 @@ fn get(p: &[&str], r: &Form) -> Res<Reply> {
         ["task", t] => task::page(id(t)),
         ["team", t, rest @ ..] => {
             let t = id(t);
-            there("teams", t)?;
+            if there("teams", t)?.on("solo") {
+                return solo::page(); // it has no other tabs
+            }
             match rest {
                 [] => workspace::page(t, r),
                 ["tasks"] => tasks::page(t, r),
@@ -253,6 +258,8 @@ fn get(p: &[&str], r: &Form) -> Res<Reply> {
         ["needs"] => Ok(Reply::Json(side::needs())),
         ["dlg", what, rest @ ..] => match *what {
             "task" => tasks::dlg(rest, r),
+            "solo" => solo::dlg(rest),
+            "mine" => mine::dlg(rest),
             "team" => team::dlg(rest, r),
             "teams" => teams::dlg(rest, r),
             "ai" => agents::dlg(rest, r),
@@ -290,10 +297,12 @@ fn post(p: &[&str], r: &Form) -> Res<Do> {
         "zoom" => Ok(side::zoom(rest)),
         "theme" => side::set_theme(rest),
         "unpic" => Ok(common::unpic(r)),
-        "folder" | "clone" | "git" => common::act(p[1], rest, r),
+        "folder" | "sources" | "clone" | "git" => common::act(p[1], rest, r),
         "side" => side::act(rest),
         "home" => home::act(rest),
         "task" => tasks::act(rest, r),
+        "solo" => solo::act(rest, r),
+        "mine" => mine::act(rest, r),
         "changes" => task::git_act(rest, r),
         "team" => team::act(rest, r),
         "teams" => teams::act(rest, r),

@@ -54,6 +54,8 @@ pub fn card(tid: i64, x: &Row, flow: &str) -> Html {
     let (pi, pc) = prio(x.s("priority"));
     let with: Vec<String> = together::members(id).iter().map(|m| format!("#{}", m.id())).collect();
     let (pause, pause_to) = pause_url(x);
+    let (top, past) = (crate::clone::root(x).id(), db::times(&[id]));
+    let at = past.last().map_or(x.f("created"), |p| p.f("ts"));
     let actions = h!(
         "{}{}{}{}{}{}",
         item("Edit", "").dlg(format!("/dlg/task/edit/{id}")),
@@ -82,14 +84,14 @@ pub fn card(tid: i64, x: &Row, flow: &str) -> Html {
         x.s("priority"),
         icon(pi, 16, pc),
         menu(&format!("c{id}"), ibtn("more_horiz", "More").cls("small"), actions),
-        when(["project", "hire"].contains(&x.s("kind")) || x.i("parent") > 0, || h!(
+        when(["project", "hire"].contains(&x.s("kind")) || top != id, || h!(
             r#"<div class="row nw">{}{}</div>"#,
             match x.s("kind") {
                 "project" => tag("Project", "var(--hover)", "var(--ink2)"),
                 "hire" => tag("Add teammate?", "var(--askbg)", "var(--ask)"),
                 _ => Html::default(),
             },
-            when(x.i("parent") > 0, || h!(r#"<span class="muted t11">↳ part of #{}</span>"#, x.i("parent")))
+            when(top != id, || h!(r#"<span class="muted t11">↳ for your task #{}</span>"#, top))
         )),
         x.s("title"),
         x.s("title"),
@@ -103,7 +105,12 @@ pub fn card(tid: i64, x: &Row, flow: &str) -> Html {
             head(x.s("reason"), 110),
             when(has_hints(x), || h!(r#"<div class="t11" style="color:var(--ink2)">has suggestions</div>"#))
         )),
-        when(st != "todo" || work::used(&[id]) > 0, || token_label(&[id], ["running", "review"].contains(&st))),
+        h!(
+            r#"{}<div class="muted t11">{} {}</div>"#,
+            when(st != "todo" || work::used(&[id]) > 0, || token_label(&[id], ["running", "review"].contains(&st))),
+            if past.is_empty() { "Added".to_string() } else { plain(st) },
+            date_time(at)
+        ),
         if x.s("owner").is_empty() {
             h!(r#"<div class="av" style="width:22px;height:22px;border:1px dashed var(--faint);color:var(--mut)">{}</div>"#, icon("person_outline", 13, ""))
         } else {
@@ -111,11 +118,7 @@ pub fn card(tid: i64, x: &Row, flow: &str) -> Html {
         },
         if who.is_empty() { "Anyone" } else { &who },
         when(!x.s("workdir").is_empty(), || h!(r#"<span title="{}">{}</span>"#, x.s("workdir"), icon("folder", 14, "var(--mut)"))),
-        if x.s("due").is_empty() {
-            h!(r#"<span class="muted t11">{}</span>"#, ago(x.f("created")))
-        } else {
-            h!(r#"<span class="warn t11" title="Due {}">{}</span>"#, x.s("due"), tail_of(x.s("due")))
-        },
+        if x.s("due").is_empty() { Html::default() } else { h!(r#"<span class="warn t11" title="Due {}">{}</span>"#, x.s("due"), tail_of(x.s("due"))) },
         when(st == "done" && !["", "agents"].contains(&flow), || btn("Approve", "check").cls("small start").post(format!("/do/task/ok/{id}")).into_html())
     )
 }
@@ -443,6 +446,7 @@ fn task_dlg(tid: i64, x: Option<Row>) -> Res<Reply> {
     who.extend([(String::new(), "Anyone (a free teammate claims it)".into()), ("lead".into(), "lead (does it himself)".into())]);
     who.extend(T::names(t.s("path")).into_iter().map(|n| (n.clone(), db::labelled(tid, &n))));
     let owner = if new { PLAN } else { who.iter().find(|w| w.0 == x.s("owner")).map_or("", |w| w.0.as_str()) };
+    let top = new || crate::clone::root(&x).id() == id; // the sources belong to the whole request
     let jira = db::tools(tid).contains("jira") || !x.s("jira_key").is_empty();
     dialog(
         700,
@@ -454,7 +458,7 @@ fn task_dlg(tid: i64, x: Option<Row>) -> Res<Reply> {
             select("owner", "Assignee", &who, owner).sty("flex:2"),
             prios(x.s("priority")).sty("flex:1"),
             input("due", "Due date", x.s("due")).a("type", "date").sty("flex:1"),
-            folder_field("Source code folder (optional)", x.s("workdir")), // never pre-filled for a new task: an old folder silently misled the lead
+            h!("{}{}", folder_field("Source code folder (optional)", x.s("workdir")), when(top, || more_sources(&x, tid, false))), // never pre-filled for a new task: an old folder silently misled the lead
             area("description", "What should be done", x.s("description")).ph("Details, formats, examples. e.g. the format is fw_ver_km_1_2_1_esp_5_0_4"),
             pics(&tid.to_string()),
             fold(
@@ -488,7 +492,7 @@ fn project_dlg(tid: i64) -> Res<Reply> {
             area("description", "What should be built? Requirements, constraints, how you'll judge it", "")
                 .ph("The more precise, the better the plan and the test cases."),
             pics(&tid.to_string()),
-            folder_field("Source code folder", last.s("workdir")),
+            h!("{}{}", folder_field("Source code folder", last.s("workdir")), more_sources(&Row::default(), tid, false)),
             prios("").cls("grow"),
             input("due", "Due date", "").a("type", "date").cls("grow"),
             btn("Cancel", "").flat().js("close"),
@@ -504,6 +508,9 @@ pub fn dlg(p: &[&str], r: &Form) -> Res<Reply> {
         ["run"] => run_dlg(r.i("team"), &r.ids("ids")),
         ["edit", id] => {
             let x = there("tasks", super::id(id))?;
+            if crate::solo::is(x.i("team_id")) {
+                return super::solo::edit(Some(&x));
+            }
             task_dlg(x.i("team_id"), Some(x))
         }
         ["cancel", id] => {
@@ -538,13 +545,24 @@ pub fn dlg(p: &[&str], r: &Form) -> Res<Reply> {
     }
 }
 
+/// Gives the team a task that the lead plans. Returns what to tell you.
+pub fn plan(tid: i64, x: NewTask) -> String {
+    work::start_planning(tid, NewTask { kind: "task", ..x });
+    if db::get_team(tid).on("running") {
+        "Task created. The lead is planning who does it."
+    } else {
+        "Task created. The team is paused: the lead plans it when you press Start team."
+    }
+    .into()
+}
+
 pub fn act(p: &[&str], r: &Form) -> Res<Do> {
     let d = Do::new();
     let tid = r.i("team");
     match p {
         ["new"] => {
-            let t = there("teams", tid)?;
-            let (title, workdir, text) = (r.s("title"), good_folder(r)?, take(r, "description"));
+            there("teams", tid)?;
+            let (title, workdir, more, text) = (r.s("title"), good_folder(r)?, good_sources(r)?, take(r, "description"));
             if title.is_empty() {
                 return Err("Write a title first.".into());
             }
@@ -560,19 +578,15 @@ pub fn act(p: &[&str], r: &Form) -> Res<Do> {
                 jira_key: &key,
                 deps: &deps,
                 origin: "added by you",
+                about: r.s("about"),
+                sources: &more,
                 ..Default::default()
             };
             if r.s("owner") == PLAN {
                 // the lead plans it: assigns one teammate, or splits it into subtasks
                 let goal = if r.s("done_when").is_empty() { text.clone() } else { format!("{text}\n\nDone when: {}", r.s("done_when")) };
                 x.description = &goal;
-                x.kind = "task";
-                work::start_planning(tid, x);
-                return Ok(d.close().ok(if t.on("running") {
-                    "Task created. The lead is planning who does it."
-                } else {
-                    "Task created. The team is paused: the lead plans it when you press Start team."
-                }));
+                return Ok(d.close().ok(&plan(tid, x)));
             }
             (x.owner, x.done_when) = (r.s("owner"), r.s("done_when"));
             db::add_task(tid, x);
@@ -583,7 +597,7 @@ pub fn act(p: &[&str], r: &Form) -> Res<Do> {
             if r.s("title").is_empty() || r.s("description").is_empty() {
                 return Err("Give the project a name and describe it.".into());
             }
-            let (workdir, text) = (good_folder(r)?, take(r, "description"));
+            let (workdir, more, text) = (good_folder(r)?, good_sources(r)?, take(r, "description"));
             let id = work::start_planning(
                 tid,
                 NewTask {
@@ -593,6 +607,8 @@ pub fn act(p: &[&str], r: &Form) -> Res<Do> {
                     workdir: &workdir,
                     priority: r.s("priority"),
                     due: r.s("due"),
+                    about: r.s("about"),
+                    sources: &more,
                     ..Default::default()
                 },
             );
@@ -604,6 +620,10 @@ pub fn act(p: &[&str], r: &Form) -> Res<Do> {
                 return Err("Write a title first.".into());
             }
             let key = r.s("jira_key").to_uppercase();
+            if r.has("about") {
+                crate::clone::change_sources(id, &good_sources(r)?)?;
+                db::set_task(id, &[("about", r.s("about"))]);
+            }
             db::set_task(
                 id,
                 &[

@@ -44,7 +44,7 @@ pub fn messages(limit: i64) -> Vec<Row> {
 /// What the assistant knows about the studio right now (cheap: from the database and agent files).
 fn snapshot() -> String {
     let mut out = vec![];
-    for t in q("SELECT * FROM teams ORDER BY name", []) {
+    for t in q("SELECT * FROM teams WHERE solo=0 ORDER BY name", []) {
         let id = t.id();
         let c = q("SELECT status, COUNT(*) n FROM tasks WHERE team_id=? GROUP BY status", [id]);
         let c: Vec<String> = c.iter().map(|r| format!("{} {}", r.i("n"), r.s("status"))).collect();
@@ -234,7 +234,8 @@ fn act(a: &Value) -> Res<String> {
         _ => {}
     }
     let want = s("team");
-    let t = db::one("SELECT * FROM teams WHERE lower(name)=lower(?1) OR CAST(id AS TEXT)=?1", [&want]).ok_or_else(|| format!("no team called '{want}'"))?;
+    let t = db::one("SELECT * FROM teams WHERE solo=0 AND (lower(name)=lower(?1) OR CAST(id AS TEXT)=?1)", [&want])
+        .ok_or_else(|| format!("no team called '{want}'"))?;
     let (tid, name, path) = (t.id(), t.s("name"), t.s("path"));
     let names = T::names(path);
     let (title, desc, wd) = (s("title"), s("description"), s("workdir"));

@@ -55,7 +55,7 @@ pub struct Choice {
     pub trusted: bool,
 }
 
-const GIT: [&str; 5] = ["Bash(git status *)", "Bash(git diff *)", "Bash(git log *)", "Bash(git add *)", "Bash(git commit *)"];
+pub const GIT: [&str; 5] = ["Bash(git status *)", "Bash(git diff *)", "Bash(git log *)", "Bash(git add *)", "Bash(git commit *)"];
 /// Never allowed, whatever an agent is told.
 pub const DENY: [&str; 7] =
     ["Edit(/.claude/**)", "Edit(/CLAUDE.md)", "Edit(/.mcp.json)", "Read(**/.env)", "Bash(git push *)", "Bash(git merge *)", "Bash(rm -rf *)"];

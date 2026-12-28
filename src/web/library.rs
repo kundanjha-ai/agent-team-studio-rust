@@ -24,7 +24,7 @@ fn state(x: &Draft) -> &'static str {
     }
 }
 
-fn about(x: &Draft) -> String {
+pub fn about(x: &Draft) -> String {
     if !x.why.is_empty() {
         return x.why.clone();
     }
@@ -184,8 +184,10 @@ pub fn page(r: &Form) -> Res<Reply> {
                 if hot {
                     trending(r, &rows, &q, job.is_some())
                 } else {
-                    let teams: Vec<(String, Vec<String>)> =
-                        db::q("SELECT name, path FROM teams ORDER BY name", []).iter().map(|t| (t.s("name").into(), skills::installed(t.s("path")))).collect();
+                    let teams: Vec<(String, Vec<String>)> = db::q("SELECT name, path FROM teams WHERE solo=0 ORDER BY name", [])
+                        .iter()
+                        .map(|t| (t.s("name").into(), skills::installed(t.s("path"))))
+                        .collect();
                     let show: Vec<_> = rows.iter().filter(|(x, st)| match r.s("show") {
                 "Passed" => *st == "ok",
                 "Failed" => *st == "blocked",
@@ -317,7 +319,7 @@ pub fn dlg(p: &[&str], r: &Form) -> Res<Reply> {
             )
         }
         ["team"] => {
-            let have: Vec<(String, String)> = db::q("SELECT id, name, path FROM teams ORDER BY name", [])
+            let have: Vec<(String, String)> = db::q("SELECT id, name, path FROM teams WHERE solo=0 ORDER BY name", [])
                 .iter()
                 .flat_map(|t| {
                     skills::installed(t.s("path")).into_iter().map(|n| (format!("{}/{n}", t.id()), format!("{n} ({})", t.s("name")))).collect::<Vec<_>>()
@@ -337,7 +339,7 @@ pub fn dlg(p: &[&str], r: &Form) -> Res<Reply> {
         ["give"] => {
             let x = one(r)?;
             let teams: Vec<(String, String)> =
-                db::q("SELECT id, name FROM teams ORDER BY name", []).iter().map(|t| (t.id().to_string(), t.s("name").to_string())).collect();
+                db::q("SELECT id, name FROM teams WHERE solo=0 ORDER BY name", []).iter().map(|t| (t.id().to_string(), t.s("name").to_string())).collect();
             let first = teams.first().ok_or("Create a team first.")?.0.clone();
             let tid = there("teams", super::id(r.or("team", &first)))?.id();
             dialog(

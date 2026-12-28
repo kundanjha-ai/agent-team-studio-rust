@@ -1,5 +1,5 @@
 //! Home: what needs you, who works now, all work by stage, and all teams.
-use super::{Do, Form, NONE, Reply, agents, common::*, html::*, live, page as page_, skills, teams};
+use super::{Do, Form, NONE, Reply, agents, common::*, html::*, live, page as page_, skills, solo, teams};
 use crate::{activity, db, db::Row, team as T, util::*, work};
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -14,7 +14,10 @@ const STEPS: [(&str, &str); 6] = [
     ),
     ("2. Choose its tools", "Jira, Git or Chrome only if you tick them. Change later in the team's Settings."),
     ("3. Start the team", "Paused teams do nothing and spend no tokens. Press Start team on its page."),
-    ("4. Give it work", "New task (one job) or New project (bigger, planned into tasks). Or type in the team chat and press Delegate."),
+    (
+        "4. Give it work",
+        "New task (one job) or New project (bigger, planned into tasks). Or type in the team chat and press Delegate. For a small job without a team, use Solo task.",
+    ),
     ("5. Answer Needs you", "Questions and approvals land here and on the team page. Turn on Auto-approval in team Settings to let the lead answer for you."),
     ("6. Report", "The team's Tasks tab shows every task you gave, its progress and result. Export report copies a message for Teams or saves .md / .csv."),
 ];
@@ -22,9 +25,11 @@ const STEPS: [(&str, &str); 6] = [
 /// The most important thing first: what waits for you, then how busy everything is.
 fn headline() -> Html {
     let n = |sql: &str| db::num(sql, []);
-    let (all, wait) = (n("SELECT COUNT(*) FROM teams"), n("SELECT COUNT(*) FROM tasks WHERE status='needs_you'"));
-    if all == 0 {
-        return h!(r#"<h1>Create your first team</h1><p class="tx2 t15 mt8">Describe your work, and the Studio designs a team of AI agents for it.</p>"#);
+    let (all, wait) = (n("SELECT COUNT(*) FROM teams WHERE solo=0"), n("SELECT COUNT(*) FROM tasks WHERE status='needs_you'"));
+    if all == 0 && wait == 0 {
+        return h!(
+            r#"<h1>Create your first team</h1><p class="tx2 t15 mt8">Describe your work, and the Studio designs a team of AI agents for it. For one small job, use a solo task.</p>"#
+        );
     }
     h!(
         r#"<h1>{}</h1><p class="tx2 t15 mt8" title="At most this many agents work at once across all teams (Studio settings)">{} of {} agents are busy. {} of {} teams are running.</p>"#,
@@ -35,7 +40,7 @@ fn headline() -> Html {
         },
         work::pipeline().1,
         db::pref_n("max_parallel").max(1),
-        n("SELECT COUNT(*) FROM teams WHERE running=1"),
+        n("SELECT COUNT(*) FROM teams WHERE running=1 AND solo=0"),
         all
     )
 }
@@ -129,7 +134,11 @@ fn row(t: &Row, groups: &[Row]) -> Html {
         } else {
             h!(r#"<span class="muted">No tasks yet</span>"#)
         },
-        when(n("needs_you") > 0, || h!(r#"<a class="plain warn sb" href="/team/{}?status=needs_you&view=list">{} needs you</a>"#, t.id(), n("needs_you"))),
+        when(n("needs_you") > 0, || h!(
+            r#"<a class="plain warn sb" href="/team/{}?show=team&status=needs_you&view=list">{} needs you</a>"#,
+            t.id(),
+            n("needs_you")
+        )),
         if n("needs_you") > 0 && !open.is_empty() { ", " } else { "" },
         open.join(", "),
         fmt(db::team_tokens(t.id())),
@@ -228,16 +237,17 @@ fn attention() -> Html {
 }
 
 pub fn page(_r: &Form) -> Res<Reply> {
-    let none = db::one("SELECT 1 a FROM teams LIMIT 1", []).is_none();
+    let none = db::one("SELECT 1 a FROM teams WHERE solo=0 LIMIT 1", []).is_none();
     page_(
         "",
         "home",
         3,
         h!(
-            r#"<div class="col" style="gap:26px"><header class="row g16 low"><div style="flex:1 1 320px">{}</div>{}{}{}</header>{}
+            r#"<div class="col" style="gap:26px"><header class="row g16 low"><div style="flex:1 1 320px">{}</div>{}{}{}{}</header>{}
 <div id="how" class="panel p16"{}><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px 28px">{}</div></div>
 <div class="row g16 top"><div id="attention" style="flex:1.4 1 420px;min-width:0">{}</div><div style="flex:1 1 330px;min-width:0">{}</div></div>{}<div class="col g12"><div class="row"><h2 class="t15 sp">Teams</h2>{}{}</div>{}{}</div></div>"#,
             live("head", headline()),
+            solo::new_button().outline(),
             btn("How it works", "").outline().js("show").a("data-to", "how").a("aria-expanded", &none.to_string()),
             agents::switch(0),
             btn("Ask the assistant", "chat_bubble_outline").outline().go("/assistant").tip("Ask or tell the Studio assistant anything"),

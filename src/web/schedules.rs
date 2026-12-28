@@ -168,8 +168,10 @@ pub fn hint(r: &Form) -> Html {
 
 /// `s`: the schedule to change, or what a new one starts with.
 fn edit(s: &Row) -> Res<Reply> {
-    let teams: Vec<(String, String)> =
-        db::q("SELECT id, name, auto_approve FROM teams ORDER BY name", []).iter().map(|t| (t.id().to_string(), t.s("name").to_string())).collect();
+    let teams: Vec<(String, String)> = db::q("SELECT id, name, auto_approve FROM teams WHERE solo=0 ORDER BY name", [])
+        .iter()
+        .map(|t| (t.id().to_string(), t.s("name").to_string()))
+        .collect();
     let first = teams.first().ok_or("Create a team first.")?.0.clone();
     let or = |k: &str, d: &str| if s.s(k).is_empty() { d.to_string() } else { s.s(k).to_string() };
     let (id, kind, days, o) = (s.i("id"), or("kind", "task"), or("days", "0,1,2,3,4"), schedules::opts(s));

@@ -122,7 +122,7 @@ fn teams(here: &str) -> Html {
         )
     };
     let loose: Vec<&Row> = shown.iter().filter(|t| t.i("group_id") == 0).collect();
-    let hidden = db::num("SELECT COUNT(*) FROM teams WHERE hidden=1", []);
+    let hidden = db::num("SELECT COUNT(*) FROM teams WHERE hidden=1 AND solo=0", []);
     h!(
         r#"{}{}{}"#,
         when(!loose.is_empty(), || h!(r#"<div class="eyebrow" style="padding:0 10px 4px">Teams</div>{}"#, each(&loose, team))),
@@ -164,9 +164,10 @@ pub fn left(r: &Form) -> Html {
         live(
             "side-nav",
             h!(
-                r#"<div class="col g2">{}{}{}{}{}{}</div>"#,
+                r#"<div class="col g2">{}{}{}{}{}{}{}</div>"#,
                 link("home", "Home", "/", "home"),
                 link("notifications", "Needs you", "/#attention", ""),
+                link("person", "Solo tasks", "/solo", "solo"),
                 link("view_list", "All teams", "/teams", "teams"),
                 link("event_repeat", "Schedules", "/schedules", "schedules"),
                 link("local_library", "Skill library", "/library", "library"),

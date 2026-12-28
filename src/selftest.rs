@@ -4,7 +4,7 @@ use crate::{
     alts, assistant, auto, chats, clone, creator,
     db::{self, NewTask, Row},
     engine::{self, Out, Run},
-    images, meetings, scan, schedules, skills, team as T, team_tests, together, trust,
+    images, meetings, scan, schedules, skills, solo, team as T, team_tests, together, trust,
     util::*,
     web, work,
 };
@@ -28,6 +28,43 @@ fn block(v: Value) -> String {
 fn script(r: &Run, out: &mut Out) -> String {
     let (p, first) = (r.prompt.as_str(), first_line(&r.prompt));
     let has = |s: &str| p.contains(s);
+    if has("Plan only") && has("TWO BOARDS") {
+        assert!(has("1. ") && has("MAIN side") && has("SENSOR side") && has("\"source\": 1") && has("read only for this task") && r.dirs.len() == 3, "{p}");
+        let t = |title: &str, n: i64, on: Value| json!({"title": title, "owner": "dev", "source": n, "done_when": "works", "depends_on": on});
+        return block(
+            json!({"summary": "Interface: OTA_BEGIN", "tasks": [t("board esp", 1, json!([])), t("board sensor", 2, json!([0])), t("board notes", 3, json!([1]))]}),
+        );
+    }
+    if first.contains("from your Team Lead: board ") {
+        let at = |name: &str| PathBuf::from(r.dirs.iter().find(|d| d.contains(name)).unwrap_or_else(|| panic!("{name}: {:?}", r.dirs)));
+        let closed = |name: &str| r.deny.iter().any(|d| d.starts_with("Edit(//") && d.contains(name));
+        assert!(closed("proto"), "a read-only source is never open: {:?}", r.deny);
+        if first.contains("board esp") {
+            assert!(closed("sensor.studio") && !closed("esp.studio"), "{:?}", r.deny);
+            write(at("esp.studio").join("ota.c"), "send OTA_BEGIN").unwrap();
+        } else if first.contains("board sensor") {
+            assert!(closed("esp.studio") && !closed("sensor.studio"), "{:?}", r.deny);
+            assert_eq!(text_of(at("esp.studio").join("ota.c")), "send OTA_BEGIN", "it sees the other board's new code before you merge");
+            write(at("sensor.studio").join("ota.c"), "wait OTA_BEGIN").unwrap();
+        }
+        return "Changed the interface: OTA_BEGIN".into();
+    }
+    if first.contains("from the user: solo skilled") {
+        assert!(has("The user chose these skills") && has("- good: ") && r.dirs.iter().any(|d| Path::new(d).join("SKILL.md").exists()));
+        assert!(r.deny.iter().any(|d| d.contains("skill_library")), "the agent can't change the library: {:?}", r.deny);
+        return "Done.".into();
+    }
+    if first.contains("from the user: solo both") {
+        assert!(r.allowed.iter().any(|a| a.contains("sensor.studio")) && r.deny.iter().any(|a| a.contains("proto")) && has("SENSOR side"));
+        return "Done.".into();
+    }
+    if first.contains("from the user: solo") {
+        assert!(r.agent.is_empty() && r.model == "sonnet" && !r.plan && has("NEEDS_YOU") && has("You work alone"));
+        assert!(!has("ASK_TEAMMATE") && !has("REQUEST_TEAM") && !has("Your teammates"), "it never hears of a team");
+        assert!(first.contains("folder") == r.allowed.iter().any(|a| a.starts_with("Edit(//") && a.ends_with("/solo-src/**)")), "{:?}", r.allowed);
+        // even if it tries, nobody else is asked
+        return if has("blue") || !first.contains("asks") { "Done.\nASK_TEAMMATE: dev: help".into() } else { "NEEDS_YOU: which colour?".into() };
+    }
     if first.contains("Lead: probe hw") {
         assert!(has("NEEDS_HW"));
         return "Built OK.\nNEEDS_HW: listed serial ports, only COM14/COM15 (Bluetooth)".into();
@@ -244,9 +281,220 @@ fn whole_studio() {
     facts_and_requests(fw);
     tests_and_schedules(fw);
     several_together();
+    solo_tasks();
+    my_tasks();
     git(fw);
+    two_boards(fw);
     library(fw, qa);
     screens(fw, qa);
+}
+
+/// One agent alone: no plan, no review, no teammates; it waits for your approval and is no team in any list.
+fn solo_tasks() {
+    let post = |url: &str, body: &str| web::dispatch(true, url, "", false, body.as_bytes()).code;
+    let page = |url: &str| String::from_utf8_lossy(&web::dispatch(false, url, "", false, b"").body).into_owned();
+    let last = || db::num("SELECT MAX(id) FROM tasks", []);
+    assert!(page("/solo").contains("No solo tasks yet") && solo::home().is_none());
+    assert_eq!((post("/do/solo/save/0", "title="), post("/do/solo/save/0", "title=x&workdir=Z%3A%2Fnot-there")), (400, 400));
+    let n = lock(&CALLS).len();
+    assert_eq!(post("/do/solo/save/0", "title=solo+mail&description=be+kind&trust=1"), 200);
+    let (a, home) = (last(), solo::home().expect("made with the first task"));
+    assert!(solo::trusted() && T::agents(home.s("path")).is_empty());
+    drain();
+    let t = db::get_task(a);
+    assert!(t.s("status") == "done" && t.s("owner") == solo::WHO && t.s("output").contains("Done."), "{t:?}");
+    assert_eq!((lock(&CALLS).len() - n, last()), (1, a), "one AI run, and no task for anyone else");
+    // a question comes to you and your answer goes back to the same agent; a folder you gave may be changed
+    let src = root().join("solo-src");
+    std::fs::create_dir_all(&src).unwrap();
+    assert_eq!(post("/do/solo/save/0", &format!("title=solo+asks+in+a+folder&workdir={}", quote(&src.to_string_lossy(), ""))), 200);
+    let b = last();
+    drain();
+    assert_eq!((status(b).as_str(), db::get_task(b).s("reason")), ("needs_you", "which colour?"));
+    reply(b, "blue");
+    drain();
+    assert_eq!(status(b), "done");
+    assert_eq!(post(&format!("/do/solo/save/{b}"), "title=solo+renamed"), 200);
+    let t = db::get_task(b);
+    assert_eq!((t.s("title"), t.s("owner")), ("solo renamed", solo::WHO));
+    assert!(page(&format!("/task/{b}")).contains(&format!("/do/task/ok/{b}")) && !page(&format!("/task/{b}")).contains("Send to"));
+    assert_eq!(post(&format!("/do/task/ok/{b}"), ""), 200);
+    assert_eq!(status(b), "approved");
+    // the window of a solo task can't change a team's task, and no list of teams shows the solo row
+    let other = db::num("SELECT MAX(id) FROM tasks WHERE owner!=?", [solo::WHO]);
+    assert_ne!(post(&format!("/do/solo/save/{other}"), "title=x"), 200);
+    let id = home.id();
+    for list in ["/", "/teams"] {
+        let html = page(list);
+        assert!(!html.contains(&format!("/team/{id}\"")) && !html.contains(&format!("/team/{id}/")), "{list} shows it as a team");
+    }
+    assert!(page(&format!("/team/{id}/members")).contains("solo mail"), "its address opens the solo page");
+    // a token limit pauses it and says why; a new task starts it again
+    db::ex("UPDATE teams SET running=0 WHERE solo=1", []);
+    assert!(page("/solo").contains("Solo tasks are paused"));
+    assert_eq!(post("/do/solo/save/0", "title=solo+again"), 200);
+    drain();
+    assert_eq!(status(last()), "done");
+}
+
+/// "My tasks": your requests with the lead's tasks inside, your own list, and the times of both.
+fn my_tasks() {
+    let tid = mk_team("mine", &["dev"]);
+    db::ex("UPDATE teams SET running=0 WHERE id=?", [tid]);
+    let post = |url: String, body: &str| web::dispatch(true, &url, "", false, body.as_bytes()).code;
+    let page = |q: &str| String::from_utf8_lossy(&web::dispatch(false, &format!("/team/{tid}"), q, false, b"").body).into_owned();
+    let ran = lock(&CALLS).len();
+    // your own list: no agent gets it, whatever runs
+    assert_eq!((post(format!("/do/mine/keep/{tid}"), "todo="), post(format!("/do/mine/keep/{tid}"), "todo=buy+a+cable")), (400, 200));
+    let todo = || db::one("SELECT * FROM todos WHERE team_id=?", [tid]);
+    let own = todo().unwrap();
+    assert!(own.f("created") > 0.0 && page("").contains("buy a cable") && !page("show=team").contains("buy a cable"));
+    assert_eq!(db::num("SELECT COUNT(*) FROM tasks WHERE team_id=?", [tid]), 0);
+    assert_eq!(post(format!("/do/mine/tick/{}", own.id()), ""), 200);
+    assert!(todo().unwrap().f("done") > 0.0 && page("").contains(". Done "));
+    post(format!("/do/mine/tick/{}", own.id()), "");
+    assert_eq!(post(format!("/do/mine/save/{}", own.id()), "todo=buy+two&due=2030-01-02"), 200);
+    // given to the team it becomes a request that the lead plans
+    assert_eq!(post(format!("/do/mine/hand/{}", own.id()), ""), 200);
+    let t = work::requests(tid).remove(0);
+    assert!(todo().is_none() && (t.s("title"), t.s("due"), t.s("reason")) == ("buy two", "2030-01-02", work::PLAN_WAIT), "{t:?}");
+    assert_eq!(lock(&CALLS).len(), ran, "no AI ran");
+    // the lead's task is inside the request; every change of status has its time
+    let a = t.id();
+    let b = db::add_task(tid, NewTask { title: "part one", owner: "dev", parent: a, ..Default::default() });
+    for (id, st) in [(a, "running"), (b, "running"), (b, "needs_you")] {
+        db::set_task(id, &[("status", st), ("reason", "which cable?")]);
+    }
+    let html = page("");
+    assert!(html.contains("part one") && html.contains("Started ") && html.contains("Waiting for you since ") && html.contains("which cable?"));
+    assert!(page("show=team").contains(&format!("for your task #{a}")));
+    assert_eq!(post(format!("/do/mine/close/{a}"), ""), 400, "not finished");
+    db::set_task(b, &[("status", "done")]);
+    db::set_task(b, &[("status", "done")]);
+    db::ex("UPDATE teams SET review_flow='me' WHERE id=?", [tid]);
+    db::set_task(a, &[("status", "done")]);
+    let of_b: Vec<String> = db::times(&[b]).iter().map(|p| p.s("status").to_string()).collect();
+    assert_eq!(of_b, ["running", "needs_you", "done"], "the same status again is no change");
+    assert!((now() - db::times(&[b])[0].f("ts")).abs() < 60.0, "the database and the Studio use the same clock");
+    // it stays until you close it; closing is also your final approval, and new work opens it again
+    let ready = "Ready for your check";
+    assert!(page("").contains(ready) && page("").contains("Finished "));
+    assert_eq!(post(format!("/do/mine/close/{a}"), ""), 200);
+    assert!(status(a) == "approved" && page("").contains("Closed (1)") && !page("").contains(ready));
+    post(format!("/do/mine/open/{a}"), "");
+    assert!(page("").contains(ready));
+    post(format!("/do/mine/close/{a}"), "");
+    std::thread::sleep(Duration::from_millis(20));
+    db::set_task(b, &[("status", "running")]);
+    db::set_task(b, &[("status", "done")]);
+    assert!(page("").contains(ready), "worked on again after you closed it");
+    // finished before times were saved: closed, not a pile of things to check
+    db::ex("DELETE FROM times", []);
+    assert!(page("").contains("Closed (1)"));
+    db::set_task(b, &[("status", "stopped")]);
+    work::delete(a);
+    assert_eq!(db::num("SELECT COUNT(*) FROM times WHERE task_id IN (?,?)", [a, b]), 0);
+    post(format!("/do/mine/keep/{tid}"), "todo=x");
+    work::remove_team(tid);
+    assert!(todo().is_none());
+}
+
+/// One project over two Git projects (and one to read only): a task per board, own copies, checked and merged together.
+fn two_boards(fw: i64) {
+    let d = root().join("boards");
+    let run = |at: &Path, args: &[&str]| {
+        let o = std::process::Command::new("git").arg("-C").arg(at).args(["-c", "user.name=t", "-c", "user.email=t@t"]).args(args).output().unwrap();
+        assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
+        String::from_utf8_lossy(&o.stdout).trim().to_string()
+    };
+    let at = |n: &str| d.join(n);
+    for n in ["esp", "sensor", "proto"] {
+        write(at(n).join("a.c"), "x").unwrap();
+        run(&at(n), &["init", "-b", "main"]);
+        run(&at(n), &["add", "."]);
+        run(&at(n), &["commit", "-m", "x"]);
+    }
+    let q = |n: &str| quote(&at(n).to_string_lossy(), "");
+    let post = |url: &str, body: &str| {
+        let a = web::dispatch(true, url, "", false, body.as_bytes());
+        (a.code, String::from_utf8_lossy(&a.body).into_owned())
+    };
+    let page = |url: &str| String::from_utf8_lossy(&web::dispatch(false, url, "", false, b"").body).into_owned();
+    let base = format!("title=OTA+fix&description=TWO+BOARDS&about=MAIN+side&workdir={}", q("esp"));
+    let new = format!("/do/task/project?team={fw}");
+    let (new, team) = new.split_once('?').unwrap();
+    let make = |more: &str| {
+        let a = web::dispatch(true, new, team, false, format!("{base}{more}").as_bytes());
+        (a.code, String::from_utf8_lossy(&a.body).into_owned())
+    };
+    for (more, why) in [
+        (format!("&src1={}", q("sensor")), "Write what source 2 is"),
+        ("&src1=&src_about1=SENSOR".to_string(), "Choose the folder of source 2"),
+        (format!("&src1={}&src_about1=same", q("esp")), "twice"),
+        ("&src1=Z%3A%2Fnone&src_about1=x".to_string(), "Folder not found"),
+    ] {
+        let (code, text) = make(&more);
+        assert!(code == 400 && text.contains(why), "{code} {text}");
+    }
+    db::ex("UPDATE teams SET running=1, auto_approve=0 WHERE id=?", [fw]);
+    let (code, text) = make(&format!("&src1={}&src_about1=SENSOR+side&src2={}&src_about2=the+messages&src_ro2=1", q("sensor"), q("proto")));
+    assert_eq!(code, 200, "{text}");
+    let id = db::num("SELECT MAX(id) FROM tasks WHERE kind='project'", []);
+    until("the plan", || work::plan_waits(&db::get_task(id)));
+    quiet();
+    assert!(page(&format!("/task/{id}")).contains("changes sensor"), "the plan says which source each task changes");
+    work::decide_plan(id, "approve", "").unwrap();
+    let kids = db::q("SELECT * FROM tasks WHERE parent=? ORDER BY id", [id.to_string()]);
+    assert_eq!(kids.iter().map(|k| k.i("only")).collect::<Vec<_>>(), [1, 2, 0], "no task may be given the read-only source");
+    drain();
+    assert!(kids.iter().all(|k| finished(k.id())) && finished(id), "{:?}", db::q("SELECT id,status,reason FROM tasks WHERE parent=?", [id.to_string()]));
+    // both boards changed in their copies only; the one to read has no copy
+    let (esp, sensor) = (clone::Part(id, 0), clone::Part(id, 1));
+    assert_eq!(clone::waiting(id), [esp, sensor]);
+    assert!(!at("esp").join("ota.c").exists() && !at("sensor").join("ota.c").exists() && !d.join("proto.studio").exists());
+    assert!(clone::changes(esp).unwrap().stat.contains("ota.c") && clone::changes(sensor).unwrap().commits.len() == 1);
+    let html = page(&format!("/part/changes/{id}"));
+    assert!(html.contains("Merge all") && html.contains("in esp") && html.contains("in sensor"), "{html}");
+    assert!(page(&format!("/dlg/git/merge/{id}/1")).contains("without the other"));
+    assert!(clone::change_sources(id, "").unwrap_err().contains("Merge or discard it"), "a source with work in it can't be dropped");
+    // one board clashes: neither is merged
+    write(at("sensor").join("ota.c"), "mine").unwrap();
+    run(&at("sensor"), &["add", "."]);
+    run(&at("sensor"), &["commit", "-m", "mine"]);
+    let e = clone::merge_all(id).unwrap_err();
+    assert!(e.starts_with("Nothing was merged. sensor") && !at("esp").join("ota.c").exists() && clone::waiting(id).len() == 2, "{e}");
+    run(&at("sensor"), &["reset", "--hard", "HEAD~1"]);
+    let (code, text) = post(&format!("/do/changes/merge-all/{id}"), "");
+    assert_eq!(code, 200, "{text}");
+    assert_eq!((text_of(at("esp").join("ota.c")), text_of(at("sensor").join("ota.c"))), ("send OTA_BEGIN".into(), "wait OTA_BEGIN".into()));
+    assert!(clone::waiting(id).is_empty() && run(&at("sensor"), &["branch"]) == "* main");
+    // two folders of one Git project share one copy, and merging one alone warns about the other
+    write(at("esp").join("sub/b.c"), "x").unwrap();
+    run(&at("esp"), &["add", "."]);
+    run(&at("esp"), &["commit", "-m", "sub"]);
+    let (e, k, s) = (at("esp").to_string_lossy().to_string(), at("sensor").to_string_lossy().to_string(), at("esp").join("sub").to_string_lossy().to_string());
+    let src = json!([{"folder": k, "about": "k", "ro": false}, {"folder": s, "about": "s", "ro": false}]).to_string();
+    let t = db::add_task(fw, NewTask { title: "shared", owner: "writer", workdir: &e, sources: &src, ..Default::default() });
+    let main = clone::folder(&db::get_task(t), true).0;
+    let more = clone::others(&db::get_task(t), true);
+    assert_eq!(path_key(&more[1].path), path_key(Path::new(&main).join("sub").to_string_lossy().as_ref()));
+    assert_eq!(clone::waiting(t).len(), 2);
+    write(Path::new(&main).join("n.c"), "1").unwrap();
+    clone::save(&db::get_task(t), "n").unwrap();
+    clone::merge(t).unwrap();
+    assert!(page(&format!("/part/changes/{t}")).contains("already merged or discarded"));
+    clone::discard(clone::Part(t, 1)).unwrap();
+    db::set_task(t, &[("status", "cancelled")]);
+    // a solo task: one agent may change every source that is not read only
+    let body = format!("title=solo+both&workdir={}&src1={}&src_about1=SENSOR+side&src2={}&src_about2=p&src_ro2=1", q("esp"), q("sensor"), q("proto"));
+    assert_eq!(post("/do/solo/save/0", &body).0, 200);
+    let solo = db::num("SELECT MAX(id) FROM tasks", []);
+    drain();
+    assert_eq!(status(solo), "done", "{:?}", db::get_task(solo));
+    assert!(page("/dlg/solo/new").contains("Same as last time") && page(&format!("/dlg/task/edit/{solo}")).contains("SENSOR side"));
+    let last = web::dispatch(true, "/do/sources/last", &format!("team={}", solo::home().unwrap().id()), false, b"");
+    assert!(last.code == 200 && String::from_utf8_lossy(&last.body).contains("SENSOR side"));
+    clone::waiting(solo).into_iter().for_each(|p| drop(clone::discard(p).unwrap()));
 }
 
 /// Real Git on throwaway projects: branches, the copy per request, merge and push, and everything they must refuse.
@@ -845,9 +1093,41 @@ fn library(fw: i64, qa: i64) {
         assert_eq!(alts::give(&x.id, fw, &["dev".into()]).is_ok(), x.name == "good", "{}: {}", x.name, x.blocked);
     }
     assert_eq!(skills::installed(&path), ["good"]);
+    // a solo task: only skills that passed, only for that task, and checked again when it runs
+    let post = |body: &str| {
+        let a = web::dispatch(true, "/do/solo/save/0", "", false, body.as_bytes());
+        (a.code, String::from_utf8_lossy(&a.body).into_owned())
+    };
+    let id_of = |n: &str| alts::drafts(alts::LIB, alts::NEW).into_iter().find(|x| x.name == n).unwrap().id;
+    let window = web::dispatch(false, "/dlg/solo/new", "", false, b"");
+    let window = String::from_utf8_lossy(&window.body).into_owned();
+    assert!(window.contains(&id_of("good")) && !["risky", "critical", "broken"].iter().any(|n| window.contains(&id_of(n))));
+    for n in ["risky", "critical", "broken"] {
+        assert_eq!(post(&format!("title=solo+skilled&skills={}", id_of(n))).0, 400, "{n}");
+    }
+    let (code, text) = post(&"&skills=x".repeat(4).replacen('&', "title=solo+skilled&", 1));
+    assert!(code == 400 && text.contains("up to 3"), "{text}");
+    assert_eq!(post(&format!("title=solo+skilled&skills={}", id_of("good"))).0, 200);
+    let last = || db::num("SELECT MAX(id) FROM tasks", []);
+    let one = last();
+    drain();
+    assert_eq!(status(one), "done", "{:?}", db::get_task(one));
+    assert!(String::from_utf8_lossy(&web::dispatch(false, &format!("/task/{one}"), "", false, b"").body).contains("Skills"));
+    assert_eq!(skills::installed(solo::home().unwrap().s("path")).len(), 0, "nothing is installed, so no other task sees it");
+    let two = db::add_task(
+        solo::home().unwrap().id(),
+        NewTask { title: "solo skilled", owner: solo::WHO, skills: &json!([id_of("good")]).to_string(), ..Default::default() },
+    );
     let good = alts::drafts(alts::LIB, alts::NEW).into_iter().find(|x| x.name == "good").unwrap();
     write(good.folder.join("SKILL.md"), "swapped after the check").unwrap();
     assert!(alts::give(&good.id, qa, &["tester".into()]).unwrap_err().contains("changed after"), "swapped files never get in");
+    let n = lock(&CALLS).len();
+    drain();
+    assert!(lock(&CALLS).len() == n && status(two) == "needs_you" && db::get_task(two).s("reason").contains("changed after"), "nor into a waiting solo task");
+    let a = web::dispatch(true, &format!("/do/solo/save/{two}"), "", false, b"title=solo+again");
+    assert_eq!((a.code, status(two).as_str()), (200, "todo"), "without the skill it goes on");
+    drain();
+    assert_eq!(status(two), "done");
 }
 
 // ----- the screens -----
@@ -869,6 +1149,7 @@ fn screens(fw: i64, qa: i64) {
         db::log("worked on `it`", id);
     }
     db::set_task(add(fw, "wants rights", "dev"), &[("status", "needs_you"), ("reason", "Asked"), ("pending_allow", r#"["Bash(make)"]"#)]);
+    db::ex("INSERT INTO todos(team_id,title,created) VALUES(?,'my own',1)", [fw]);
     work::start_planning(fw, NewTask { title: "screen project", kind: "project", ..Default::default() });
     quiet();
     db::ex("UPDATE teams SET running=0", []);
@@ -877,12 +1158,24 @@ fn screens(fw: i64, qa: i64) {
     db::ex("INSERT INTO lessons(team_id,task_id,agent,rule,created) VALUES(?,1,'dev','rule',1)", [fw]);
 
     let link = re(r#"(data-dialog|data-go|data-load|data-echo|data-root|data-closing|href|data-post|data-change|data-q)="([^"]*)""#);
-    let mut todo: Vec<String> =
-        ["/", "/create", "/create?idea=0", "/assistant", "/accounts", "/settings", "/library", "/schedules", "/schedules?tab=catalog", "/right", "/needs"]
-            .map(String::from)
-            .to_vec();
+    let mut todo: Vec<String> = [
+        "/",
+        "/solo",
+        "/create",
+        "/create?idea=0",
+        "/assistant",
+        "/accounts",
+        "/settings",
+        "/library",
+        "/schedules",
+        "/schedules?tab=catalog",
+        "/right",
+        "/needs",
+    ]
+    .map(String::from)
+    .to_vec();
     for t in [fw, qa] {
-        todo.extend(["", "/tasks", "/pipeline", "/activity", "/jira", "/tests", "/members", "/chat"].map(|p| format!("/team/{t}{p}")));
+        todo.extend(["", "?show=team", "/tasks", "/pipeline", "/activity", "/jira", "/tests", "/members", "/chat"].map(|p| format!("/team/{t}{p}")));
     }
     todo.push(format!("/create/{c}"));
     let (mut seen, mut posts, mut shapes) = (BTreeSet::new(), BTreeSet::new(), BTreeMap::<String, usize>::new());
@@ -902,7 +1195,7 @@ fn screens(fw: i64, qa: i64) {
             let a = web::dispatch(false, path, query, part, b"");
             let html = String::from_utf8_lossy(&a.body).into_owned();
             // a plain answer is right here: nothing ticked, no tests yet, the team removed above
-            let meant = [("/dlg/task/run", "not waiting any more"), ("/dlg/tests/run", "Add a test first."), ("/team/3", "no longer exists")];
+            let meant = [("/dlg/task/run", "not waiting any more"), ("/dlg/tests/run", "Add a test first."), ("/team/0", "no longer exists")];
             if a.code != 200 && !meant.iter().any(|(u, t)| path == *u && html.contains(t)) {
                 wrong.push(format!("{url}: {}", head(&html, 200)));
             }
@@ -948,7 +1241,7 @@ fn screens(fw: i64, qa: i64) {
         assert!(css.unwrap_or("").contains(&format!("--bg:#{:06x};", web::page_color())), "the title bar has another colour than {theme}");
     }
     // each long list has a search box, outside the parts that are redrawn, and something to search in
-    for (path, least) in [("/create", crate::ready::TEAMS.len()), ("/settings", 7), ("/teams", 2), ("/schedules?tab=catalog", 8), ("/", 2)] {
+    for (path, least) in [("/create", crate::ready::TEAMS.len()), ("/settings", 7), ("/teams", 2), ("/solo", 3), ("/schedules?tab=catalog", 8), ("/", 2)] {
         let (p, q) = path.split_once('?').unwrap_or((path, ""));
         let html = String::from_utf8_lossy(&web::dispatch(false, p, q, true, b"").body).into_owned();
         let n = |x: &str| html.matches(x).count();

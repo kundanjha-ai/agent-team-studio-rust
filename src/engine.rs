@@ -84,6 +84,7 @@ pub struct Run {
     pub prompt: String,
     pub agent: String, // "" or "lead" = the team's main session
     pub allowed: Vec<String>,
+    pub deny: Vec<String>,  // never, whatever the team's rules allow
     pub plan: bool,         // read-only
     pub mode: &'static str, // another permission mode, e.g. acceptEdits
     pub on_text: Option<OnText>,
@@ -173,6 +174,16 @@ pub fn allow_rule(denial: &Value, cwd: &str) -> String {
         };
     }
     name.to_string()
+}
+
+/// The rules for changing anything in a folder. On Windows the drive letter is written both ways, so a rule can't miss.
+pub fn edit_rules(folder: &str) -> Vec<String> {
+    let full = resolve(folder).to_string_lossy().replace('\\', "/");
+    let rule = |p: &str| format!("Edit(//{}/**)", p.trim_matches('/'));
+    match full.split_once(':') {
+        Some((d, rest)) if d.len() == 1 => vec![rule(&format!("{d}{rest}")), rule(&format!("{}{rest}", d.to_lowercase()))],
+        _ => vec![rule(&full)],
+    }
 }
 
 /// Cache reads are cheap and would swamp budgets, so they are not counted.
@@ -400,6 +411,9 @@ fn run_real(mut r: Run) -> Out {
     }
     for rule in &r.allowed {
         c.args(["--allowedTools", rule]); // one flag per rule: in a list, a long one is taken for a prompt
+    }
+    for rule in &r.deny {
+        c.args(["--disallowedTools", rule]);
     }
     let mut out = Out { account: acct.as_ref().map_or(0, |a| a.id()), ..Default::default() };
     if trust::needs_trust(&r.cwd) && !trust::trusted(&r.cwd, &ai::claude_config(acct.as_ref())) {

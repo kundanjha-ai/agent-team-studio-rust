@@ -15,7 +15,7 @@ pub static APP_DIR: LazyLock<PathBuf> = LazyLock::new(|| {
 /// Everything of yours is in data/ (never in Git). STUDIO_DB points it elsewhere.
 pub static DB_PATH: LazyLock<PathBuf> = LazyLock::new(|| {
     #[cfg(test)]
-    let p = std::env::temp_dir().join(format!("ats-test-{}", std::process::id())).join("studio.db");
+    let p = std::env::temp_dir().join(format!("ats-test-{}-{}", std::process::id(), now())).join("studio.db"); // Windows uses process numbers again
     #[cfg(not(test))]
     let p = std::env::var_os("STUDIO_DB").map(PathBuf::from).unwrap_or_else(|| APP_DIR.join("data").join("studio.db"));
     if let Some(d) = p.parent() {
@@ -61,6 +61,12 @@ CREATE TABLE IF NOT EXISTS accounts(id INTEGER PRIMARY KEY, name TEXT, kind TEXT
   model TEXT DEFAULT '', rank INTEGER DEFAULT 0, created REAL, cmd TEXT DEFAULT '');
 CREATE INDEX IF NOT EXISTS logs_task ON logs(task_id);
 CREATE INDEX IF NOT EXISTS usage_task ON usage(task_id);
+CREATE TABLE IF NOT EXISTS todos(id INTEGER PRIMARY KEY, team_id INTEGER, title TEXT, due TEXT DEFAULT '', created REAL, done REAL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS times(id INTEGER PRIMARY KEY, task_id INTEGER, status TEXT, ts REAL);
+CREATE INDEX IF NOT EXISTS times_task ON times(task_id);
+CREATE TRIGGER IF NOT EXISTS task_time AFTER UPDATE OF status ON tasks WHEN OLD.status IS NOT NEW.status BEGIN
+  INSERT INTO times(task_id,status,ts) VALUES(NEW.id, NEW.status, (julianday('now')-2440587.5)*86400.0); END;
+CREATE TRIGGER IF NOT EXISTS task_gone AFTER DELETE ON tasks BEGIN DELETE FROM times WHERE task_id=OLD.id; END;
 ";
 /// Columns added after the first version: (table, column, type). Older databases get them at start.
 const COLUMNS: &[(&str, &str, &str)] = &[
@@ -74,6 +80,7 @@ const COLUMNS: &[(&str, &str, &str)] = &[
     ("teams", "ai_account", "INTEGER DEFAULT 0"),      // 0 = the Studio default account
     ("teams", "ai_model", "TEXT DEFAULT ''"),
     ("teams", "on_limit", "TEXT DEFAULT ''"),
+    ("teams", "solo", "INTEGER DEFAULT 0"), // 1 = not a team: the home of your solo tasks (solo.rs)
     ("schedules", "until", "TEXT DEFAULT ''"),
     ("schedules", "stop_at", "REAL DEFAULT 0"),
     ("schedules", "started", "INTEGER DEFAULT 0"), // 1 = this schedule started the team
@@ -102,6 +109,11 @@ const COLUMNS: &[(&str, &str, &str)] = &[
     ("tasks", "pushed_as", "TEXT DEFAULT ''"),
     ("tasks", "worktree", "TEXT DEFAULT ''"), // the request's own copy of the project ('' = none / merged / discarded)
     ("tasks", "run_review", "TEXT DEFAULT ''"),
+    ("tasks", "about", "TEXT DEFAULT ''"),   // what the folder in workdir is, when the request has more sources
+    ("tasks", "sources", "TEXT DEFAULT ''"), // JSON, on the request: its other source folders [{folder, about, ro, branch, base, worktree, pushed_as}]
+    ("tasks", "skills", "TEXT DEFAULT ''"),  // JSON: ids of the library skills you chose for a solo task
+    ("tasks", "closed", "REAL DEFAULT 0"),   // when you checked and closed the request (web/mine.rs)
+    ("tasks", "only", "TEXT DEFAULT ''"),    // the one source this task may change: 1 = workdir, 2.. = sources ('' = any)
 ];
 pub const PRIORITIES: [&str; 5] = ["highest", "high", "medium", "low", "lowest"];
 
@@ -254,6 +266,10 @@ pub struct NewTask<'a> {
     pub workdir: &'a str,
     pub kind: &'a str,
     pub parent: i64,
+    pub about: &'a str,
+    pub sources: &'a str,
+    pub skills: &'a str,
+    pub only: i64,
 }
 
 pub fn add_task(team_id: i64, t: NewTask) -> i64 {
@@ -265,8 +281,8 @@ pub fn add_task(team_id: i64, t: NewTask) -> i64 {
     let go = one("SELECT go FROM tasks WHERE id=?", [src]).map(|r| r.s("go").to_string()).unwrap_or_default();
     let parent = if t.parent != 0 { t.parent.to_string() } else { String::new() };
     let id = ex(
-        "INSERT INTO tasks(team_id,title,owner,done_when,origin,created,description,priority,due,labels,jira_key,workdir,kind,parent,go) \
-         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO tasks(team_id,title,owner,done_when,origin,created,description,priority,due,labels,jira_key,workdir,kind,parent,go,about,sources,skills,only) \
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         rusqlite::params![
             team_id,
             t.title,
@@ -282,7 +298,11 @@ pub fn add_task(team_id: i64, t: NewTask) -> i64 {
             t.workdir,
             or(t.kind, "task"),
             parent,
-            go
+            go,
+            t.about,
+            t.sources,
+            t.skills,
+            if t.only > 0 { t.only.to_string() } else { String::new() }
         ],
     );
     for d in t.deps {
@@ -325,6 +345,11 @@ pub fn set_task(id: i64, kw: &[(&str, &str)]) {
     {
         crate::chats::report(&t, new); // results of tasks started from a chat go back to that chat
     }
+}
+
+/// When these tasks changed status, oldest first. The database writes it by itself (trigger task_time).
+pub fn times(of: &[i64]) -> Vec<Row> {
+    q(&format!("SELECT task_id, status, ts FROM times WHERE task_id IN ({}) ORDER BY id", marks(of.len())), ids(of))
 }
 
 pub fn team(id: i64) -> Option<Row> {

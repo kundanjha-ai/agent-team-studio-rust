@@ -24,7 +24,7 @@ pub fn all(_r: &Form) -> Res<Reply> {
     let groups = db::q("SELECT * FROM groups ORDER BY name", []);
     let mut opts = vec![("0".to_string(), "(no group)".to_string())];
     opts.extend(groups.iter().map(|g| (g.id().to_string(), g.s("name").to_string())));
-    let teams = db::q("SELECT * FROM teams ORDER BY name", []);
+    let teams = db::q("SELECT * FROM teams WHERE solo=0 ORDER BY name", []);
     let block = |gid: i64, name: &str| {
         let mine: Vec<&Row> = teams.iter().filter(|t| t.i("group_id") == gid).collect();
         when(gid > 0 || !mine.is_empty(), || {

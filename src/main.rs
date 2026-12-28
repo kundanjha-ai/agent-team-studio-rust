@@ -28,6 +28,7 @@ mod schedules;
 mod selftest;
 mod selfupdate;
 mod skills;
+mod solo;
 mod suggest;
 mod team;
 mod team_tests;

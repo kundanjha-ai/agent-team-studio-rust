@@ -92,7 +92,7 @@ pub fn switch_menu(tid: i64) -> Html {
             .change("/do/ai/auto")
             .into_html()
     };
-    let n = db::num("SELECT COUNT(*) FROM teams WHERE COALESCE(ai_account,0)=0", []);
+    let n = db::num("SELECT COUNT(*) FROM teams WHERE solo=0 AND COALESCE(ai_account,0)=0", []);
     h!(
         r#"<div class="col g6 p8"><div class="eyebrow">{}</div>{}{}<div class="hr"></div>{}{}<div class="row"><a href="/accounts" class="t13 sp">Manage accounts…</a>{}</div></div>"#,
         t.as_ref().map_or("Default AI for teams set to “Use Studio default”".into(), |t| format!("AI for {} only", t.s("name"))),
@@ -155,7 +155,7 @@ pub fn dlg(p: &[&str], _: &Form) -> Res<Reply> {
 pub fn page() -> Res<Reply> {
     let accts = ai::all_accounts();
     let dflt = ai::default().map_or(0, |a| a.id());
-    let teams = db::q("SELECT name, ai_account FROM teams", []);
+    let teams = db::q("SELECT name, ai_account FROM teams WHERE solo=0", []);
     let rows = each(accts.iter().enumerate(), |(i, a)| {
         let id = a.id();
         let using: Vec<&str> =

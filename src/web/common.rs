@@ -144,6 +144,11 @@ pub fn group_picker(value: i64) -> W {
     combo("group", "Group", &g, &now).ph("(no group)").hint("Pick one, or type a new group name. Empty = no group")
 }
 
+/// 28 Dec, 11:52 (with the year when it is not this year).
+pub fn date_time(ts: f64) -> String {
+    stamp_at(ts, if stamp_at(ts, "%Y") == stamp("%Y") { "%-d %b, %H:%M" } else { "%-d %b %Y, %H:%M" })
+}
+
 pub fn ago(ts: f64) -> String {
     let d = (now() - ts) as i64;
     match d {
@@ -403,18 +408,83 @@ pub fn folder_buttons(name: &str) -> Html {
 
 /// The box, its buttons and the Git bar, named "workdir".
 pub fn folder_field(label: &str, value: &str) -> Html {
+    folder_box(label, value, "the team folder")
+}
+
+/// `home`: where the work happens when the box is empty.
+pub fn folder_box(label: &str, value: &str, home: &str) -> Html {
+    let example = if cfg!(windows) {
+        r"E:\projects\my_firmware"
+    } else if cfg!(target_os = "macos") {
+        "/Users/me/projects/my_firmware"
+    } else {
+        "/home/me/projects/my_firmware"
+    };
     h!(
         r#"<div class="row low">{}{}</div>{}"#,
-        input("workdir", label, value).cls("grow").sty("min-width:220px").ph(if cfg!(windows) {
-            r"Empty = the team folder. e.g. E:\projects\my_firmware"
-        } else if cfg!(target_os = "macos") {
-            "Empty = the team folder. e.g. /Users/me/projects/my_firmware"
-        } else {
-            "Empty = the team folder. e.g. /home/me/projects/my_firmware"
-        }),
+        input("workdir", label, value).cls("grow").sty("min-width:220px").ph(&format!("Empty = {home}. e.g. {example}")),
         folder_buttons("workdir"),
         git_slot()
     )
+}
+
+/// Under the folder box: more source folders, each with a comment. `x`: the task being edited (empty = a new one);
+/// `team`: whose last request "Same as last time" copies; `ro`: a new source starts as read only.
+pub fn more_sources(x: &Row, team: i64, ro: bool) -> Html {
+    let have = x.json("sources").as_array().cloned().unwrap_or_default();
+    let hidden = |on: bool| Html(if on { " hidden" } else { "" }.into());
+    h!(
+        r#"<div class="col g8"><div data-more="about"{}>{}</div>{}<div class="row">{}{}<span class="muted t12 sp">For work that needs a second code, e.g. the other board</span></div></div>"#,
+        hidden(have.is_empty()),
+        input("about", "What is the folder above?", x.s("about")).ph("e.g. main board: Wi-Fi and updates, talks to the sensor board"),
+        each(1..=clone::MORE, |n| {
+            let s = have.get(n - 1);
+            let text = |k: &str| s.and_then(|s| s[k].as_str()).unwrap_or("").to_string();
+            h!(
+                r#"<div class="col g8" data-more="{}" style="border:1px solid var(--line);border-radius:8px;padding:10px 12px"{}><div class="row low">{}{}</div>{}<div class="row">{}<span class="sp"></span>{}</div></div>"#,
+                n,
+                hidden(s.is_none()),
+                input(&format!("src{n}"), &format!("Source {}: folder", n + 1), &text("folder")).cls("grow").sty("min-width:220px"),
+                folder_buttons(&format!("src{n}")),
+                input(&format!("src_about{n}"), "What is it?", &text("about")).ph("e.g. sensor board: reads the sensors"),
+                check(&format!("src_ro{n}"), "Read only: use it to understand, don't change it", s.map_or(ro, |s| s["ro"] == true)),
+                btn("Remove", "close").cls("flat small").js("less")
+            )
+        }),
+        btn("Add source", "add").cls("outline small").js("more").off(have.len() == clone::MORE),
+        when(x.id() == 0 && last_sources(team).is_some(), || btn("Same as last time", "history")
+            .cls("flat small")
+            .post(format!("/do/sources/last?team={team}"))
+            .into_html())
+    )
+}
+
+fn last_sources(team: i64) -> Option<Row> {
+    db::one("SELECT * FROM tasks WHERE team_id=? AND (sources!='' OR skills!='') ORDER BY id DESC LIMIT 1", [team])
+}
+
+/// The sources typed in a form, as JSON for tasks.sources ('' = none).
+pub fn good_sources(r: &Form) -> Res<String> {
+    let mut seen: Vec<PathBuf> = Some(r.path("workdir")).filter(|f| !f.is_empty()).map(resolve).into_iter().collect();
+    let mut all = vec![];
+    for n in 1..=clone::MORE {
+        let (f, about) = (r.path(&format!("src{n}")), r.s(&format!("src_about{n}")));
+        if f.is_empty() && about.is_empty() {
+            continue;
+        }
+        if f.is_empty() || !Path::new(&f).is_dir() {
+            return Err(if f.is_empty() { format!("Choose the folder of source {}, or remove it.", n + 1) } else { format!("Folder not found: {f}") });
+        }
+        if about.is_empty() {
+            return Err(format!("Write what source {} is, so the agent knows which code is which.", n + 1));
+        }
+        if seen.contains(&resolve(&f)) {
+            return Err(format!("This folder is in the list twice: {f}"));
+        }
+        seen.push(resolve(&f));
+        all.push(json!({"folder": f, "about": about, "ro": r.on(&format!("src_ro{n}"))}));
+    }
+    Ok(if all.is_empty() { String::new() } else { Value::from(all).to_string() })
 }
 
 /// Under a folder box: if the folder is a Git project, its branches, last commit and Get latest.
@@ -525,6 +595,18 @@ pub fn act(what: &str, rest: &[&str], r: &Form) -> Res<Do> {
                 Some(p) => Do::new().set(name, &p.to_string_lossy()),
                 None => Do::new(),
             })
+        }
+        ("sources", ["last"]) => {
+            let x = last_sources(r.i("team")).ok_or("There is no earlier request to copy from.")?;
+            let mut d = Do::new().set("workdir", x.s("workdir")).set("about", x.s("about")).set("skills", &x.list("skills").join(","));
+            let have = x.json("sources").as_array().cloned().unwrap_or_default();
+            for n in 1..=clone::MORE {
+                let text = |k: &str| have.get(n - 1).and_then(|s| s[k].as_str()).unwrap_or("").to_string();
+                let ro = have.get(n - 1).is_some_and(|s| s["ro"] == true);
+                d = d.set(&format!("src{n}"), &text("folder")).set(&format!("src_about{n}"), &text("about"));
+                d = d.set(&format!("src_ro{n}"), if ro { "1" } else { "" });
+            }
+            Ok(d)
         }
         ("clone", ["start"]) => {
             let (link, into) = (r.s("link").to_string(), r.path("into"));

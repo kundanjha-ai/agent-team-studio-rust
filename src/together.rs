@@ -10,7 +10,7 @@ const MAX_GROUP: usize = 5; // a longer list in one run gets sloppy work
 const MODEL: &str = "sonnet"; // only reads the task texts
 
 pub fn pickable(t: &Row) -> bool {
-    t.s("status") == "todo" && t.i("merged") == 0 && t.s("kind") != "hire" && t.s("owner") != "you"
+    t.s("status") == "todo" && t.i("merged") == 0 && t.s("kind") != "hire" && t.s("owner") != "you" && t.s("owner") != crate::solo::WHO
 }
 
 /// The tasks whose work this one does too.
@@ -154,6 +154,10 @@ pub fn clean(team_id: i64, ids: &[i64], got: &Value) -> Plan {
     for g in got["groups"].as_array().unwrap_or(&empty) {
         let ts: BTreeSet<i64> = g["tasks"].as_array().unwrap_or(&empty).iter().filter_map(num).filter(|n| !used.contains(n)).collect();
         let ts: Vec<i64> = ts.into_iter().take(MAX_GROUP).collect();
+        // a request with several sources: each of its tasks has its own one to change
+        if ts.iter().any(|i| !clone::root(&rows[i]).s("sources").is_empty()) {
+            continue;
+        }
         if ts.len() < 2 || ts.iter().any(|i| rows[i].s("workdir") != rows[&ts[0]].s("workdir")) {
             continue;
         }

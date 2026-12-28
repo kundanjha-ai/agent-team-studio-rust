@@ -133,6 +133,12 @@ fn passed(d: &Draft, not: &str) -> Res<()> {
     Ok(())
 }
 
+/// A library skill that may be used now: checked, passed, and its files unchanged since.
+pub fn usable(id: &str) -> Res<Draft> {
+    let d = drafts(LIB, NEW).into_iter().find(|d| d.id == id).ok_or("A chosen skill is no longer in the library.")?;
+    passed(&d, "can't be used").map(|_| d)
+}
+
 /// A downloaded library skill you looked at goes into My library (only one that passed the check).
 pub fn approve(id: &str) -> Res<String> {
     let mut d = all(LIB, NEW).into_iter().find(|d| d.id == id && d.pending).ok_or("That skill is no longer waiting.")?;

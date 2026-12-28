@@ -54,6 +54,48 @@ Online skills only come from GitHub projects with 20,000+ stars (you can change 
 Before any skill is added, the app scans it with NVIDIA SkillSpector. A risk score over 50 or a CRITICAL finding means
 it is not installed, and the app tells you why. Skills the Agent Creator writes are scanned too.
 
+## Work on more than one source code
+
+Some products have more than one code, for example a device with a main board and a sensor board. A task, a project
+or a solo task can use up to 5 source folders:
+
+1. Choose the first folder, then press **Add source**. For each source, write what it is: which board, what it does, and how it talks to the others.
+2. Tick **Read only** for a code that only helps to understand. File edits there are blocked. **Same as last time** fills in the sources of your last request.
+3. For work on both boards, use **New project**. The lead finds what the boards exchange, writes it in the plan, and makes one task per source.
+   Each agent can edit files only in its own source, but it sees the new changes in the others.
+4. Each Git project gets its own copy and branch, starting from the branch your folder is on. The task page shows the changes of each source.
+5. Test both boards together, then press **Merge all**. All sources are checked first: if one can't be merged, none is. Nothing is pushed.
+
+- A source that is not a Git project has no copy: files change in your folder itself.
+- More sources use more tokens. If the change is only in one code, choose only that one.
+- AI can't prove that real boards work together. Test on the hardware, and also one board with new firmware and the other with old firmware,
+  because an update can stop half-way.
+- In a solo task a new source starts as read only, because nobody else checks the result. Untick it if the agent should change it too.
+- Tasks made by a schedule or from Jira use one source.
+
+## My tasks: what you asked for, and your own list
+
+A team's **Workspace** opens on **My tasks**. **All team tasks** beside it is the board with every task.
+
+- **I gave to the team:** your requests, with the tasks the lead made folded inside. Each one shows how far it is, what happens now, and when it was
+  given, started, last changed and finished. It stays there until you press **Checked, close it**. In a team where you give the final approval, closing also
+  approves it. Closed requests are at the end of the list; if work on one starts again, it comes back by itself.
+- **Only for me:** things you do yourself. Agents never see them and they use no tokens. Tick one when it is done, or use its menu to edit it, set a
+  due date, or **Give to the team**.
+- To add one, write it in the box: **Keep for me** (or Enter) puts it in your own list, **Give to the team** lets the lead plan it. **New task** has all options.
+- **Times** are saved by themselves. A task's page has all of them under **When it happened**. For tasks from before this version only the time they
+  were added is known, so the finished ones are shown as closed.
+
+## Solo tasks: small jobs without a team
+
+- Press **Solo task** on Home, or open **Solo tasks** in the left menu. Write what should be done, add details or a folder if needed, and press **Start**.
+- One agent does it alone, usually in one AI run. It has no lead, no teammates and no reviewer, and it never asks for a team. You check the result and
+  press **Approve**, or reply to have it changed.
+- It still asks you before risky steps, and it counts towards the daily token limit. In a Git project it works in a separate copy until you merge.
+- **Skills (optional):** choose up to 3 skills from your Skill library for this task only. Only skills that passed the safety scan are listed, and they are
+  checked again when the task starts. Each one uses more tokens, so leave it empty for simple jobs.
+- Use a team for bigger work, or when a mistake would be costly. If a solo task turns out too big, give the work to a team yourself.
+
 ## 3. Work with your team
 
 On the team screen:

@@ -32,7 +32,11 @@ fn header(x: &Row) -> Html {
         name(x.s("kind")),
         id,
         title_of(x),
-        btn("Edit", "edit").flat().dlg(format!("/dlg/task/edit/{id}")),
+        h!(
+            "{}{}",
+            when(st == "done" && x.s("owner") == crate::solo::WHO, || btn("Approve", "check").post(format!("/do/task/ok/{id}")).into_html()),
+            btn("Edit", "edit").flat().dlg(format!("/dlg/task/edit/{id}"))
+        ),
         menu(
             "move",
             btn("Move", "swap_horiz").flat(),
@@ -65,6 +69,12 @@ fn header(x: &Row) -> Html {
     )
 }
 
+/// The folder name of source n (1 = the main one) of a request that has more than one.
+fn source_of(x: &Row, n: i64) -> Option<String> {
+    let all = clone::parts(clone::root(x).id());
+    (all.len() > 1).then(|| all.get(usize::try_from(n - 1).ok()?).map(|p| clone::label(*p))).flatten().filter(|s| !s.is_empty())
+}
+
 /// The lead's plan waiting for your OK: the tasks it would make, then Approve / Request changes / Reject.
 fn plan_card(x: &Row) -> Html {
     let (p, tid, id) = (x.json("lead_plan"), x.i("team_id"), x.id());
@@ -86,6 +96,7 @@ fn plan_card(x: &Row) -> Html {
         each(tasks.iter().enumerate(), |(i, it)| {
             let after: Vec<String> = list(&it["depends_on"]).iter().filter_map(|d| Some((d.as_i64()? + 1).to_string())).collect();
             let mut line = vec![who(it, "lead")];
+            line.extend(source_of(x, it["source"].as_i64().unwrap_or(0)).map(|s| format!("changes {s}")));
             line.extend((!after.is_empty()).then(|| format!("after {}", after.join(", "))));
             line.extend((!t(it, "done_when").is_empty()).then(|| format!("done when: {}", t(it, "done_when"))));
             h!(
@@ -98,7 +109,11 @@ fn plan_card(x: &Row) -> Html {
                     i + 1,
                     j + 1,
                     t(s, "title"),
-                    who(s, "?")
+                    [Some(who(s, "?")), source_of(x, s["source"].as_i64().unwrap_or(0)).map(|s| format!("changes {s}"))]
+                        .into_iter()
+                        .flatten()
+                        .collect::<Vec<_>>()
+                        .join(" · ")
                 ))
             )
         }),
@@ -206,8 +221,10 @@ fn main(x: &Row) -> Html {
         )),
         when(st == "needs_you", || needs(x)),
         when(["running", "review"].contains(&st), || stuck_banner(0, id)),
-        when(!x.s("worktree").is_empty(), || h!(r#"<div data-load="/part/changes/{}?at={}-{}"></div>"#, id, mark, st)),
-        when(!x.s("run_review").is_empty() || (x.i("parent") == 0 && x.s("owner") != "you" && label == "Done"), || team::run_review(x)),
+        when(!clone::waiting(id).is_empty(), || h!(r#"<div data-load="/part/changes/{}?at={}-{}"></div>"#, id, mark, st)),
+        when(!x.s("run_review").is_empty() || (x.i("parent") == 0 && x.s("owner") != "you" && x.s("owner") != crate::solo::WHO && label == "Done"), || {
+            team::run_review(x)
+        }),
         if !fam.is_empty() {
             let (tk, usd) = work::spent(id);
             let now = work::now_line(id);
@@ -251,6 +268,12 @@ fn main(x: &Row) -> Html {
     )
 }
 
+fn skill_names(x: &Row) -> String {
+    let have = crate::alts::all(crate::alts::LIB, crate::alts::NEW);
+    let name = |id: &String| have.iter().find(|d| d.id == *id).map_or("(removed from the library)".to_string(), |d| d.name.clone());
+    x.list("skills").iter().map(name).collect::<Vec<_>>().join(", ")
+}
+
 fn details(x: &Row) -> Html {
     let deps: Vec<String> = db::q("SELECT x.id, x.status FROM deps JOIN tasks x ON x.id=deps.depends_on WHERE deps.task_id=?", [x.id()])
         .iter()
@@ -272,10 +295,20 @@ fn details(x: &Row) -> Html {
         text("person", "Owner", or(&db::labelled(x.i("team_id"), x.s("owner")), "anyone")),
         text("event", "Due", or(x.s("due"), "-")),
         text("flag", "Done when", or(x.s("done_when"), "-")),
-        row("folder", "Source", h!(r#"<span class="mono t12">{}</span>"#, or(x.s("workdir"), "team folder"))),
+        h!(
+            "{}{}{}{}",
+            row("folder", "Source", h!(r#"<span class="mono t12">{}</span>"#, or(x.s("workdir"), "team folder"))),
+            each(clone::others(x, false), |s| row(
+                "folder",
+                &format!("Source {}", s.n),
+                h!(r#"<span class="t12 any"><span class="mono">{}</span><br>{}{}</span>"#, s.path, s.about, if s.ro { " · read only here" } else { "" })
+            )),
+            when(!x.list("skills").is_empty(), || text("extension", "Skills", skill_names(x))),
+            when(x.i("only") > 0, || text("edit", "May change", source_of(x, x.i("only")).unwrap_or_default()))
+        ),
         text("link", "Waits for", or(&deps.join(", "), "-")),
         text("call_split", "From", or(x.s("origin"), "-")),
-        text("loop", "Review rounds", x.i("rounds").to_string()),
+        when(x.s("owner") != crate::solo::WHO, || text("loop", "Review rounds", x.i("rounds").to_string())),
         when(x.i("merged") > 0, || text("hub", "Done together with", format!("#{}", x.i("merged")))),
         row("data_usage", "Tokens used", token_label(&[x.id()], ["running", "review"].contains(&x.s("status"))))
     )
@@ -326,6 +359,7 @@ pub fn page(id: i64) -> Res<Reply> {
     let x = there("tasks", id)?;
     let (tid, key) = (x.i("team_id"), x.s("jira_key"));
     let team = db::get_team(tid);
+    let alone = team.on("solo");
     let owner = if x.s("owner").is_empty() { "lead" } else { x.s("owner") };
     let mut names = vec![owner.to_string()];
     for n in std::iter::once("lead".to_string()).chain(T::names(team.s("path"))) {
@@ -359,18 +393,41 @@ pub fn page(id: i64) -> Res<Reply> {
                     ))
                 )
             ),
-            live("t-details", details(&x)),
+            live(
+                "t-details",
+                h!(
+                    r#"{}<div class="panel mt8">{}</div>"#,
+                    details(&x),
+                    fold(
+                        "times",
+                        false,
+                        h!("When it happened"),
+                        h!(
+                            r#"<div class="col g4 t12"><div class="row nw"><span class="sp">Added</span><span class="muted">{}</span></div>{}</div>"#,
+                            date_time(x.f("created")),
+                            each(db::times(&[id]), |p| h!(
+                                r#"<div class="row nw"><span class="sp">{}</span><span class="muted">{}</span></div>"#,
+                                plain(p.s("status")),
+                                date_time(p.f("ts"))
+                            ))
+                        )
+                    )
+                )
+            ),
             lively("t-hints", "col", "", hints(&x)),
             caption("Reply to the agent"),
             area("text", "", "").a("aria-label", "Reply to the agent").ph("Your answer, decision or correction…"),
             pics(&tid.to_string()),
-            select("owner", "Send to", &names, owner),
+            when(!alone, || select("owner", "Send to", &names, owner).into_html()),
             btn("Send and retry", "send").cls("grow").post(format!("/do/task/reply/{id}")),
             btn("Mark done", "check").flat().post(format!("/do/task/status/{id}/done")),
-            btn("Save as test", "fact_check")
-                .cls("flat small dim")
-                .dlg(format!("/dlg/tests/edit?team={tid}&task={id}"))
-                .tip("Keep this job and its right result, so the team is tested on it from now on"),
+            when(!alone, || {
+                btn("Save as test", "fact_check")
+                    .cls("flat small dim")
+                    .dlg(format!("/dlg/tests/edit?team={tid}&task={id}"))
+                    .tip("Keep this job and its right result, so the team is tested on it from now on")
+                    .into_html()
+            }),
             when(!key.is_empty(), || h!(
                 r#"<div class="panel col p16" data-form>{}<div class="muted t12">Nothing is sent to Jira unless you press a button here.</div>{}{}<div class="row">{}{}</div></div>"#,
                 caption(&format!("Jira · {key}")),
@@ -392,9 +449,43 @@ pub fn page(id: i64) -> Res<Reply> {
 
 /// On a request that works on its own branch: what the agents changed, and Merge / Push / Discard (each asks first).
 pub fn changes(id: i64) -> Html {
-    let Some(c) = clone::changes(id) else { return Html::default() };
+    let all = clone::waiting(id);
+    let many = clone::parts(id).len() > 1;
+    let busy = all.iter().filter_map(|p| clone::changes(*p)).any(|c| c.busy.is_some() || c.dirty > 0 || c.base.is_empty());
+    h!(
+        r#"<div class="col g12">{}{}</div>"#,
+        when(all.len() > 1, || h!(
+            r#"<div class="panel row p16 g12"><span class="sp t14">These sources belong together. Test them together, then merge them together.</span>{}</div>"#,
+            btn("Merge all", "merge").off(busy).dlg(format!("/dlg/git/merge-all/{id}"))
+        )),
+        each(&all, |p| part_changes(*p, many))
+    )
+}
+
+/// The sources of this request that are not `p` and still wait, or were settled already: a warning not to release one alone.
+fn not_alone(p: clone::Part) -> Option<String> {
+    let names = |v: Vec<clone::Part>| v.into_iter().map(clone::label).collect::<Vec<_>>().join(", ");
+    let open = clone::waiting(p.0);
+    let work = |x: &clone::Part| clone::changes(*x).is_some_and(|c| !c.commits.is_empty() || c.dirty > 0);
+    let wait: Vec<_> = open.iter().copied().filter(|x| *x != p && work(x)).collect();
+    let past = clone::parts(p.0).into_iter().filter(|x| *x != p && !open.contains(x));
+    let past: Vec<_> = past.filter(|x| clone::part(*x).is_some_and(|r| !r.s("branch").is_empty())).collect();
+    if !wait.is_empty() {
+        Some(format!("{} has its own changes that are not merged yet. Don't release one without the other.", names(wait)))
+    } else if !past.is_empty() {
+        Some(format!("{} is already merged or discarded, and this one is still open. Don't release one without the other.", names(past)))
+    } else {
+        None
+    }
+}
+
+fn part_changes(p: clone::Part, many: bool) -> Html {
+    let Some(c) = clone::changes(p) else { return Html::default() };
+    let at = format!("{}/{}", p.0, p.1);
     let none = c.commits.is_empty();
+    let alone = not_alone(p).filter(|_| clone::waiting(p.0).len() == 1);
     let warn: Vec<String> = [
+        (alone.is_some(), alone.unwrap_or_default()),
         (c.dirty > 0, format!("{} file(s) are not committed: merge waits, because it would lose them. They are in {}", c.dirty, c.worktree)),
         (c.behind > 0, format!("{} has {} newer commit(s), so merging may clash", c.base, c.behind)),
         (c.busy.is_some(), format!("Task #{} is still working: merge and discard wait for it", c.busy.unwrap_or(0))),
@@ -413,8 +504,9 @@ pub fn changes(id: i64) -> Html {
         h!("<div style=\"{}\">{}</div>", col, if l.is_empty() { " " } else { l })
     };
     h!(
-        r#"<div class="panel col p16"><div class="row">{}<span class="b">Code changes</span>{}{}{}</div><div class="tx2 t12 any">The team works in its own copy: {}. Your folder is not changed until you merge.</div>{}{}{}{}<div class="row">{}{}{}</div></div>"#,
+        r#"<div class="panel col p16"><div class="row">{}<span class="b">Code changes{}</span>{}{}{}</div><div class="tx2 t12 any">The team works in its own copy: {}. Your folder is not changed until you merge.</div>{}{}{}{}<div class="row">{}{}{}</div></div>"#,
         icon("call_split", 20, "var(--ink2)"),
+        if many { format!(" in {}", clone::label(p)) } else { String::new() },
         tag(&c.branch, "var(--hover)", "var(--ink2)"),
         when(!c.base.is_empty(), || h!(r#"<span class="muted t14">from {}</span>"#, c.base)),
         when(!c.pushed_as.is_empty(), || tag(&format!("pushed as {}", c.pushed_as), "var(--okbg)", "var(--ok)")),
@@ -425,7 +517,7 @@ pub fn changes(id: i64) -> Html {
             r#"<div class="mono t12 tx2 pre">{}</div>{}"#,
             c.stat,
             fold(
-                "diff",
+                &format!("diff{}", p.1),
                 false,
                 h!("Show all changes"),
                 h!(
@@ -438,23 +530,49 @@ pub fn changes(id: i64) -> Html {
         when(!warn.is_empty(), || h!(r#"<div class="warn t12">{}</div>"#, warn.join(" · "))),
         when(!c.base.is_empty(), || btn(&format!("Merge into {}", c.base), "merge")
             .off(none || c.busy.is_some() || c.dirty > 0)
-            .dlg(format!("/dlg/git/merge/{id}"))
+            .dlg(format!("/dlg/git/merge/{at}"))
             .into_html()),
-        when(!c.url.is_empty(), || btn("Push branch", "cloud_upload").outline().off(none).dlg(format!("/dlg/git/push/{id}")).into_html()),
-        btn("Discard", "delete_outline").cls("flat red").off(c.busy.is_some()).dlg(format!("/dlg/git/discard/{id}"))
+        when(!c.url.is_empty(), || btn("Push branch", "cloud_upload").outline().off(none).dlg(format!("/dlg/git/push/{at}")).into_html()),
+        btn("Discard", "delete_outline").cls("flat red").off(c.busy.is_some()).dlg(format!("/dlg/git/discard/{at}"))
     )
 }
 
+/// "merge/12/1": what to do, and with which source of which request.
+fn source<'a>(p: &[&'a str]) -> Res<(&'a str, clone::Part)> {
+    match p {
+        [what, id, n] => Ok((*what, clone::Part(super::id(id), n.parse().map_err(|_| NONE)?))),
+        _ => Err(NONE.into()),
+    }
+}
+
 pub fn git_dlg(p: &[&str]) -> Res<Reply> {
-    let [what, id] = p else { return Err(NONE.into()) };
-    let id = super::id(id);
+    if let ["merge-all", id] = p {
+        let id = super::id(id);
+        let list: Vec<String> = clone::waiting(id).into_iter().filter_map(|p| Some(format!("{} into {}", clone::label(p), clone::changes(p)?.base))).collect();
+        return confirm(
+            "Merge all sources?",
+            h!(
+                r#"<div class="t14 any">This merges {} in your folders and removes the copies. All are checked first: if one can't be merged, none is. Nothing is pushed.</div>"#,
+                list.join(", and ")
+            ),
+            btn("Merge all", "merge").post(format!("/do/changes/merge-all/{id}")),
+            "Cancel",
+        );
+    }
+    let (what, id) = source(p)?;
+    let what = &what;
     let c = clone::changes(id).ok_or("These changes are no longer there.")?;
-    let yes = |label: &str, ic: &str| btn(label, ic).post(format!("/do/changes/{what}/{id}"));
+    let yes = |label: &str, ic: &str| btn(label, ic).post(format!("/do/changes/{what}/{}/{}", id.0, id.1));
     let text = |t: String| h!(r#"<div class="t14 any">{}</div>"#, t);
     match *what {
         "merge" => confirm(
             &format!("Merge into {}?", c.base),
-            text(format!("This merges {} into {} in your folder and removes the copy. Nothing is pushed.", c.branch, c.base)),
+            text(format!(
+                "This merges {} into {} in your folder and removes the copy. Nothing is pushed. {}",
+                c.branch,
+                c.base,
+                not_alone(id).unwrap_or_default()
+            )),
             yes("Merge", "merge"),
             "Cancel",
         ),
@@ -497,9 +615,11 @@ pub fn git_dlg(p: &[&str]) -> Res<Reply> {
 }
 
 pub fn git_act(p: &[&str], r: &Form) -> Res<Do> {
-    let [what, id] = p else { return Err(NONE.into()) };
-    let id = super::id(id);
-    let msg = match *what {
+    if let ["merge-all", id] = p {
+        return Ok(Do::new().close().ok(&clone::merge_all(super::id(id))?));
+    }
+    let (what, id) = source(p)?;
+    let msg = match what {
         "merge" => clone::merge(id)?,
         "discard" => clone::discard(id)?,
         "push" => clone::push(id, &if r.has("name") { format!("{}/{}", r.s("type"), r.s("name")) } else { String::new() })?,

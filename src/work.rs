@@ -1,7 +1,7 @@
 //! Task flow: lead planning, the scheduler, the review step, "needs you" items, budgets and cross-team requests.
 use crate::db::{self, NewTask, Row, depend, get_task, get_team, one, q, set_task};
 use crate::engine::{self, OnText, Run};
-use crate::{ai, alts, auto, chats, clone, images, lessons, schedules, team as T, team_tests, together, trust, util::*};
+use crate::{ai, alts, auto, chats, clone, images, lessons, schedules, solo, team as T, team_tests, together, trust, util::*};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
@@ -33,6 +33,12 @@ const RULES: &str = r#"Rules:
 - If another team must do something first, end your reply with one line:
   REQUEST_TEAM: <team name>: <what you need from them>
 - Finish with a short report: what you did and where the results are (file paths)."#;
+
+/// The rules without the lines about teammates and other teams.
+fn solo_rules() -> String {
+    let own = |r: &&str| !r.contains("ASK_TEAMMATE") && !r.contains("REQUEST_TEAM");
+    RULES.split("\n- ").filter(own).collect::<Vec<_>>().join("\n- ")
+}
 
 pub fn set_running(team_id: i64, on: bool) {
     db::ex("UPDATE teams SET running=? WHERE id=?", [on as i64, team_id]);
@@ -127,6 +133,18 @@ const PLAN_STEPS: &str = r#"How to plan (like a senior engineering lead):
 6. Only if the work is too much for the current team, propose extra teammates in "hire" (at most 2), each a copy of an
    existing teammate's role. You may assign tasks to them; the user must approve each hire before those tasks start."#;
 
+/// Added to the lead's instructions when a request has several sources.
+const PLAN_SOURCES: &str = r#"This request has several sources, numbered above. Rules for them:
+- One task changes one source only. Put its number in "source" on every task that changes code. Work that needs two
+  sources is two tasks.
+- Before anything else, find what the sources exchange for this request: commands, data format, timing, error codes,
+  order of steps. Write the exact agreement in "summary" under the heading "Interface", and repeat it in the
+  description of every task that builds on it.
+- One part may run old code while the other already has the new one (for example when an update stops half-way). Say in
+  "risks" what happens then, and plan it so that nothing unsafe can happen.
+- Say in "acceptance" what the user must test on the real parts together.
+- Never plan a change in a source marked read only."#;
+
 const SHAPE_PROJECT: &str = r#"{"summary": "...", "acceptance": ["..."], "risks": ["..."], "questions": [],
  "hire": [{"name": "role-2", "copy_of": "existing-role", "why": "..."}],
  "tasks": [{"title": "...", "owner": "...", "done_when": "...", "description": "...", "depends_on": [],
@@ -172,17 +190,27 @@ pub fn plan(team_id: i64, g: Goal) -> Vec<i64> {
     } else {
         "This is one task: if one teammate can do it, return exactly one task; otherwise split it into a few tasks for different teammates."
     };
-    let folder = if g.workdir.is_empty() { String::new() } else { format!("Source code folder: {}", g.workdir) };
+    let (mut folder, mut steps) = (if g.workdir.is_empty() { String::new() } else { format!("Source code folder: {}", g.workdir) }, PLAN_STEPS.to_string());
+    let shape = if project { SHAPE_PROJECT } else { SHAPE_TASK };
+    let mut dirs = vec![g.workdir.to_string()];
+    if let Some(t) = db::task(g.parent) {
+        let more = clone::others(&t, false);
+        if !more.is_empty() {
+            folder = sources_text(&t, g.workdir, "", &more);
+            steps += &format!("\n\n{PLAN_SOURCES}");
+            dirs.extend(more.into_iter().map(|s| s.path));
+        }
+    }
     let prompt = format!(
         "You are the Team Lead of this team. Plan only: do not do the work and do not change any files.\n\
          If the project has a team-lead playbook skill, follow it.\n{}\n\n{what}\n\nFrom the user:\n{}\n{folder}\n\n\
-         Your team (owners must come from this list, or from your proposed hires):\n{}\n\n{PLAN_STEPS}\n\n\
+         Your team (owners must come from this list, or from your proposed hires):\n{}\n\n{steps}\n\n\
          depends_on holds 0-based indexes into the same list (tasks for tasks, subtasks within their task).\n\
          Reply with only JSON in a ```json block:\n{}",
         db::facts_block(team_id),
         g.text,
         roster.join("\n"),
-        if project { SHAPE_PROJECT } else { SHAPE_TASK }
+        if dirs.len() > 1 { shape.replace(r#""owner": "...","#, r#""owner": "...", "source": 1,"#) } else { shape.to_string() }
     );
     let parent = g.parent;
     db::log(&format!("Lead planning: {}", head(g.text, 200)), parent);
@@ -194,15 +222,7 @@ pub fn plan(team_id: i64, g: Goal) -> Vec<i64> {
         _ => team.on("auto_approve"),
     };
     let model = so.map(|o| o.model).filter(|m| !m.is_empty()).unwrap_or_else(|| team.s("lead_model").into());
-    let r = engine::run(Run {
-        cwd: team.s("path").into(),
-        prompt,
-        plan: true,
-        key: format!("plan-{team_id}-{parent}"),
-        model,
-        dirs: vec![g.workdir.into()],
-        ..Default::default()
-    });
+    let r = engine::run(Run { cwd: team.s("path").into(), prompt, plan: true, key: format!("plan-{team_id}-{parent}"), model, dirs, ..Default::default() });
     record(team_id, "", &r, parent, "plan");
     if parent != 0 && gone(parent) {
         return vec![]; // stopped or restarted while the lead was planning
@@ -338,6 +358,11 @@ fn apply_plan(team_id: i64, got: &Value, origin: &str, parent: i64, workdir: &st
         }
     }
     let owner_of = |it: &Value| db::role(team_id, &text(&it["owner"]));
+    let sources = db::task(parent).map_or(vec![], |t| clone::others(&t, false));
+    let only_of = |it: &Value| {
+        let n = it["source"].as_i64().or_else(|| text(&it["source"]).trim().parse().ok()).unwrap_or(0);
+        if !sources.is_empty() && (n == 1 || sources.iter().any(|s| s.n as i64 == n && !s.ro)) { n } else { 0 }
+    };
     let title_of = |it: &Value| head(it["title"].as_str().unwrap_or("?"), 300).to_string();
     let add = |it: &Value, deps: &[i64], par: i64| -> i64 {
         let owner = owner_of(it);
@@ -353,6 +378,7 @@ fn apply_plan(team_id: i64, got: &Value, origin: &str, parent: i64, workdir: &st
                 description: head(&desc, 6000),
                 parent: par,
                 workdir,
+                only: only_of(it),
                 ..Default::default()
             },
         );
@@ -375,7 +401,9 @@ fn apply_plan(team_id: i64, got: &Value, origin: &str, parent: i64, workdir: &st
         if !more.is_empty() {
             desc += &format!("\n\n{more}");
         }
-        set_task(parent, &[("owner", &owner), ("done_when", &text(&it["done_when"])), ("status", "todo"), ("description", &desc)]);
+        let only = only_of(it);
+        let only = if only > 0 { only.to_string() } else { String::new() };
+        set_task(parent, &[("owner", &owner), ("done_when", &text(&it["done_when"])), ("status", "todo"), ("description", &desc), ("only", &only)]);
         if let Some(h) = hires.get(&owner) {
             depend(parent, *h);
         }
@@ -696,6 +724,7 @@ pub(crate) fn ask_teammate(id: i64, asks: &[(String, String)]) -> Res<()> {
                 origin: &format!("teammate:{id}"),
                 description: &desc,
                 workdir: t.s("workdir"),
+                only: t.i("only"),
                 priority: t.s("priority"),
                 ..Default::default()
             },
@@ -709,13 +738,44 @@ pub(crate) fn ask_teammate(id: i64, asks: &[(String, String)]) -> Res<()> {
     Ok(())
 }
 
+/// All sources of a request: number, folder, what it is, and whether this task may change it.
+fn sources_text(t: &Row, main: &str, on_branch: &str, more: &[clone::Source]) -> String {
+    let line = |n: usize, path: &str, about: &str, branch: &str, ro: bool| {
+        let about = if about.is_empty() { String::new() } else { format!(": {about}") };
+        let how = if ro { "read only for this task: never change it".into() } else { "may be changed".to_string() };
+        let copy = if branch.is_empty() { String::new() } else { format!("; a separate copy on Git branch {branch}") };
+        format!("{n}. {path}{about} [{how}{copy}]")
+    };
+    let mut v = vec![];
+    if !main.is_empty() {
+        v.push(line(1, main, clone::root(t).s("about"), on_branch, t.i("only") > 1));
+    }
+    v.extend(more.iter().map(|s| line(s.n, &s.path, &s.about, &s.branch, s.ro)));
+    format!(
+        "Source code for this request (use full paths):\n{}\nThese parts work together: read the other sources where your work touches them. \
+         What they exchange (commands, data format, timing, error codes) must be the same on both sides. Write in your report exactly what \
+         you changed in it, or that you changed nothing.",
+        v.join("\n")
+    )
+}
+
 pub(crate) fn context(t: &Row, on_branch: &str) -> String {
-    let mut parts = vec![team_view(t)];
+    let mut parts = vec![if solo::is(t.i("team_id")) { db::facts_block(t.i("team_id")) } else { team_view(t) }];
     let wd = t.s("workdir");
-    if !wd.is_empty() {
+    let more = clone::others(t, false);
+    if !more.is_empty() {
+        parts.push(sources_text(t, wd, on_branch, &more));
+        if !on_branch.is_empty() || more.iter().any(|s| !s.branch.is_empty()) {
+            parts.push(
+                "Folders marked as a separate copy were made for this request. Commit your work there with clear messages. Don't switch \
+                 branches, merge, rebase or push: the user reviews the branches and merges or pushes them."
+                    .into(),
+            );
+        }
+    } else if !wd.is_empty() {
         parts.push(format!("Source code for this task is in: {wd}\nWork on the files there (use full paths)."));
     }
-    if !on_branch.is_empty() {
+    if more.is_empty() && !on_branch.is_empty() {
         parts.push(format!(
             "That folder is a separate copy of the project on Git branch {on_branch}, made for this request. Commit your work there with \
              clear messages. Don't switch branches, merge, rebase or push: the user reviews the branch and merges or pushes it."
@@ -760,16 +820,42 @@ pub fn logger(id: i64, tag: &str) -> Option<OnText> {
     Some(Arc::new(move |s: &str| db::log(&format!("{tag}{s}"), id)))
 }
 
+/// For a run of task t: the folders it may open, the rules to change its own sources, and those that keep it out of the
+/// others. A read-only folder around one it may change gets no rule, because that would block both.
+fn rights(t: &Row, main: &str, more: &[clone::Source]) -> (Vec<String>, Vec<String>, Vec<String>) {
+    let all: Vec<(&str, bool)> =
+        [(main, t.i("only") > 1)].into_iter().chain(more.iter().map(|s| (s.path.as_str(), s.ro))).filter(|(p, _)| !p.is_empty()).collect();
+    let mine: Vec<&str> = all.iter().filter(|x| !x.1).map(|x| x.0).collect();
+    let closed = all.iter().filter(|x| x.1 && !mine.iter().any(|m| resolve(m).starts_with(resolve(x.0))));
+    (
+        all.iter().map(|x| x.0.to_string()).collect(),
+        mine.iter().flat_map(|m| engine::edit_rules(m)).collect(),
+        closed.flat_map(|x| engine::edit_rules(x.0)).collect(),
+    )
+}
+
 pub(crate) fn run_task(id: i64) {
     let mut t = get_task(id);
     let team = get_team(t.i("team_id"));
     lock(&RESTARTED).remove(&id); // the scheduler starts a task again only after its old run has ended
     let (wd, br) = clone::folder(&t, true); // a Git project: the request's own branch copy, never your folder
     t.set("workdir", wd.clone());
+    let more = clone::others(&t, true);
+    let (mut dirs, may, mut deny) = rights(&t, &wd, &more);
     let or = |s: &str, d: &str| if s.is_empty() { d.to_string() } else { s.to_string() };
     let parts = has_parts(id);
     let ctx = context(&t, &br);
-    let mut prompt = if parts {
+    let alone = team.on("solo");
+    let skills = match solo::skills(&t) {
+        Ok(v) => v,
+        Err(e) => {
+            let reason = format!("{}{e} Press Edit, choose the skills again and save: the task then goes on.", solo::SKILL_ASK);
+            return set_task(id, &[("status", "needs_you"), ("reason", &reason)]);
+        }
+    };
+    let mut prompt = if alone {
+        format!("{}{}\n\n{ctx}\n\n{}", solo::job(&t), solo::skills_text(&skills), solo_rules())
+    } else if parts {
         // a project or a task with subtasks: the lead checks the finished parts together, read-only
         format!(
             "As Team Lead, check {} #{id}: {}\nAll its tasks are finished; their results are below. Check they fit together and meet the \
@@ -800,23 +886,28 @@ pub(crate) fn run_task(id: i64) {
         prompt += "\n\nThis is a teammate's question or request. Do it yourself with what you have and answer directly. ASK_TEAMMATE is off \
                    for this task: name anything still missing in your answer.";
     }
+    for d in &skills {
+        dirs.push(d.folder.to_string_lossy().into()); // to read; the library itself is not the agent's to change
+        deny.extend(engine::edit_rules(&d.folder.to_string_lossy()));
+    }
     let owner = t.s("owner").to_string();
     db::log(&format!("Started by {}", db::display(team.id(), &owner)), id);
     let r = engine::run(Run {
         cwd: team.s("path").into(),
         prompt,
-        agent: owner.clone(),
-        allowed: t.list("allowed"),
+        agent: if alone { String::new() } else { owner.clone() },
+        allowed: t.list("allowed").into_iter().chain(may.into_iter().filter(|_| alone)).collect(),
+        deny,
         on_text: logger(id, ""),
         key: id.to_string(),
         chrome: db::tools(team.id()).contains("chrome"),
-        dirs: vec![wd],
-        model: if owner == "lead" { team.s("lead_model").into() } else { String::new() },
+        dirs,
+        model: if owner == "lead" || alone { team.s("lead_model").into() } else { String::new() },
         plan: parts,
         ..Default::default()
     });
     record(team.id(), &owner, &r, id, if parts { "check" } else { "work" });
-    if !br.is_empty()
+    if (!br.is_empty() || more.iter().any(|s| !s.branch.is_empty()))
         && let Some(saved) = clone::save(&t, &format!("Task #{id} ({owner}): {}", head(t.s("title"), 70)))
     {
         db::log(&saved, id);
@@ -864,6 +955,10 @@ pub fn after_run(id: i64, text: &str) {
     }
     if let Some(m) = cap(r"(?m)^NEEDS_YOU:[ \t]*(.+)$", text, 1) {
         return ask(&m);
+    }
+    if solo::is(t.i("team_id")) {
+        set_task(id, &[("output", text)]);
+        return finish(id); // it works alone: no teammates, no other team, no AI review
     }
     let question = t.s("origin").starts_with("teammate:"); // an answer goes back to the one who asked; it can't ask on
     let asks: Vec<(String, String)> = if question {
@@ -1039,7 +1134,19 @@ fn review_one(id: i64, check: &str, rev: &str) -> Verdict {
     let t = get_task(id);
     let wd = clone::folder(&t, false).0; // the reviewer reads the branch copy the work is in
     let team = get_team(t.i("team_id"));
-    let code = if wd.is_empty() { String::new() } else { format!("Source code is in: {wd}") };
+    let more = clone::others(&t, false);
+    let code = if !more.is_empty() {
+        format!(
+            "{}\nCompare both sides of what the sources exchange, in the files. If another task of this request still has to change the other \
+             side, don't ask for that here: check only that this side follows the agreement in the task.",
+            sources_text(&t, &wd, "", &more)
+        )
+    } else if wd.is_empty() {
+        String::new()
+    } else {
+        format!("Source code is in: {wd}")
+    };
+    let dirs = rights(&t, &wd, &more).0;
     let prompt = format!(
         "{}Review task #{id} done by {}: {}\nDone when: {}{}\n{}\n(If the user said the board is not connected, a report that skips the \
          hardware test is acceptable.)\n\nTheir report:\n{}\n{code}\n\nCheck the actual files or changes, not only the report. Do not change \
@@ -1059,7 +1166,7 @@ fn review_one(id: i64, check: &str, rev: &str) -> Verdict {
         agent: rev.into(),
         on_text: logger(id, &tag),
         key,
-        dirs: vec![wd],
+        dirs,
         plan: check == "security",
         ..Default::default()
     });
@@ -1544,12 +1651,14 @@ pub fn remove_team(team_id: i64) {
     ] {
         db::ex(sql, [team_id]);
     }
-    for table in ["tasks", "chats", "nicknames", "usage", "meetings", "tests", "test_runs", "schedules", "lessons"] {
+    for table in ["tasks", "chats", "nicknames", "usage", "meetings", "tests", "test_runs", "schedules", "lessons", "todos"] {
         db::ex(&format!("DELETE FROM {table} WHERE team_id=?"), [team_id]);
     }
     for k in ["facts", "tools", "criteria", "skillscan"] {
         db::ex("DELETE FROM settings WHERE k=?", [format!("{k}:{team_id}")]);
     }
+    // its number may be used again: the card of its design must not open another team
+    db::ex("UPDATE creations SET hidden=1, team_id=0 WHERE team_id=?", [team_id]);
     db::ex("DELETE FROM teams WHERE id=?", [team_id]);
     images::remove(&team_id.to_string());
     alts::remove(team_id);

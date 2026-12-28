@@ -32,7 +32,7 @@ pub fn head(tid: i64, here: &str) -> Html {
     let top = h!(
         r#"<div class="row nw g16">{}<div class="col g4 sp" style="min-width:0"><div class="row nw g12"><h1 class="t20 b trunc">{}</h1>{}{}</div><div class="mono muted t12 trunc" title="{}">{}</div></div>{}{}{}</div>"#,
         team_mark(tid, t.s("name"), 40), t.s("name"), running_pill(on), when(level > 0, || pill(level)), t.s("path"), t.s("path"),
-        when(n > 0, || btn(&format!("Needs you · {n}"), "notifications").cls("outline amber").go(format!("{base}?status=needs_you&view=list")).into_html()),
+        when(n > 0, || btn(&format!("Needs you · {n}"), "notifications").cls("outline amber").go(format!("{base}?show=team&status=needs_you&view=list")).into_html()),
         btn(if on { "Pause team" } else { "Start team" }, if on { "pause" } else { "play_arrow" }).cls("outline").post(format!("/do/team/{tid}/run/{}", if on { 0 } else { 1 })).tip(&format!(
             "When running, agents pick up assigned tasks (max {} at once across all teams). Pausing lets work already running finish its current step; use Stop all now to stop it at once.", db::pref_n("max_parallel")
         )),

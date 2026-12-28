@@ -420,6 +420,125 @@ pub fn latest(folder: &str) -> Res<String> {
 
 // ---------- each request works on its own branch, in its own copy of the folder ----------
 static WT: Mutex<()> = Mutex::new(());
+static LIST: Mutex<()> = Mutex::new(());
+
+pub const MORE: usize = 4; // source folders a request may have besides its main one
+
+/// One source folder of a request: 0 = the main one (its Git state is in the task's own columns), 1.. = tasks.sources.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Part(pub i64, pub usize);
+
+impl From<i64> for Part {
+    fn from(rid: i64) -> Part {
+        Part(rid, 0)
+    }
+}
+
+const STATE: [&str; 4] = ["branch", "base", "worktree", "pushed_as"];
+
+fn listed(r: &Row) -> Vec<serde_json::Value> {
+    serde_json::from_str(r.s("sources")).unwrap_or_default()
+}
+
+/// Every source folder of a request.
+pub fn parts(rid: i64) -> Vec<Part> {
+    db::task(rid).map_or(vec![], |r| (0..=listed(&r).len()).map(|n| Part(rid, n)).collect())
+}
+
+/// The request as if this source were its only one: folder, comment and Git state come from the source.
+pub fn part(p: Part) -> Option<Row> {
+    let mut r = db::task(p.0)?;
+    if p.1 > 0 {
+        let x = listed(&r).get(p.1 - 1)?.clone();
+        let text = |k: &str| x[k].as_str().unwrap_or("").to_string();
+        STATE.iter().chain(&["about"]).for_each(|k| r.set(k, text(k)));
+        r.set("workdir", text("folder"));
+        r.set("ro", i64::from(x["ro"] == true));
+    }
+    Some(r)
+}
+
+fn keep(p: Part, kw: &[(&str, &str)]) {
+    if p.1 == 0 {
+        return set_task(p.0, kw);
+    }
+    let _one = lock(&LIST);
+    let mut all = listed(&db::get_task(p.0));
+    if let Some(x) = all.get_mut(p.1 - 1) {
+        kw.iter().for_each(|(k, v)| x[*k] = (*v).into());
+        set_task(p.0, &[("sources", &serde_json::Value::from(all).to_string())]);
+    }
+}
+
+/// You changed a request's list of sources. A folder that stays keeps its branch and copy.
+pub fn change_sources(rid: i64, new: &str) -> Res<()> {
+    let _one = lock(&LIST);
+    let old = listed(&db::get_task(rid));
+    let mut all: Vec<serde_json::Value> = serde_json::from_str(new).unwrap_or_default();
+    for o in &old {
+        match all.iter_mut().find(|x| x["folder"] == o["folder"]) {
+            Some(x) => STATE.iter().filter(|k| o[**k].is_string()).for_each(|k| x[*k] = o[*k].clone()),
+            None if o["worktree"].as_str().is_some_and(|w| !w.is_empty()) => {
+                return Err(format!("{} still has a copy with work in it. Merge or discard it before you remove this source.", text_or(&o["folder"])));
+            }
+            None => {}
+        }
+    }
+    set_task(rid, &[("sources", &if all.is_empty() { String::new() } else { serde_json::Value::from(all).to_string() })]);
+    Ok(())
+}
+
+fn text_or(v: &serde_json::Value) -> &str {
+    v.as_str().unwrap_or("?")
+}
+
+fn top_of(folder: &str) -> Option<PathBuf> {
+    see(folder, &["rev-parse", "--show-toplevel"]).map(resolve)
+}
+
+/// Another source folder of a task's request, and where agents find it now.
+#[derive(Clone, Debug)]
+pub struct Source {
+    pub n: usize, // its number for the lead: 2..
+    pub path: String,
+    pub about: String,
+    pub branch: String,
+    pub ro: bool, // not this task's to change
+}
+
+/// The request's other sources. One you may change gets its own copy like the main folder (made now if make); a
+/// read-only one is read where it is. Two folders of the same Git project share one copy.
+pub fn others(t: &Row, make: bool) -> Vec<Source> {
+    let (rid, only) = (root(t).id(), t.i("only"));
+    let mut out = vec![];
+    for p in parts(rid).into_iter().skip(1) {
+        let _one = lock(&WT);
+        let Some(mut r) = part(p) else { continue };
+        let (wd, top) = (r.s("workdir").to_string(), top_of(r.s("workdir")));
+        let is_there = |r: &Row| !r.s("worktree").is_empty() && Path::new(r.s("worktree")).is_dir();
+        let same = (0..p.1).filter_map(|n| part(Part(rid, n))).find(|x| is_there(x) && top.is_some() && top_of(x.s("workdir")) == top);
+        if let Some(x) = same {
+            r = x;
+        } else if make && !r.on("ro") && r.s("worktree").is_empty() {
+            make_copy(p, &r, &wd);
+            r = part(p).unwrap_or(r);
+        }
+        let ro = part(p).is_some_and(|x| x.on("ro")) || (only > 0 && only != p.1 as i64 + 1);
+        let about = part(p).map_or(String::new(), |x| x.s("about").into());
+        let (path, branch) = if is_there(&r) { (inside(&wd, r.s("worktree")), r.s("branch").to_string()) } else { (wd, String::new()) };
+        out.push(Source { n: p.1 + 1, path, about, branch, ro });
+    }
+    out
+}
+
+/// The same folder in the copy: a sub-folder of the project maps to that one there.
+fn inside(wd: &str, wt: &str) -> String {
+    let full = resolve(wd);
+    match top_of(wd).and_then(|t| full.strip_prefix(&t).ok().map(Path::to_path_buf)) {
+        Some(rel) if !rel.as_os_str().is_empty() => txt(&Path::new(wt).join(rel)),
+        _ => wt.to_string(),
+    }
+}
 
 /// New files Git doesn't ignore, without CMake/ESP-IDF output: (files, output folders). A `build` folder counts as output
 /// only when CMake made it; one with your own sources in it is work like any other.
@@ -472,7 +591,7 @@ pub fn folder(t: &Row, make: bool) -> (String, String) {
         let _one = lock(&WT);
         let r = root(t);
         if r.s("worktree").is_empty() && make {
-            make_copy(&r, &wd);
+            make_copy(r.id().into(), &r, &wd);
         }
         db::get_task(r.id())
     };
@@ -480,14 +599,13 @@ pub fn folder(t: &Row, make: bool) -> (String, String) {
     if wt.is_empty() || !Path::new(wt).is_dir() {
         return (wd, String::new());
     }
-    let Some(top) = see(&wd, &["rev-parse", "--show-toplevel"]) else { return (wd, String::new()) };
-    // a sub-folder of the project maps to the same one in the copy
-    let (full, top) = (resolve(&wd), resolve(top));
-    let rel = full.strip_prefix(&top).map(Path::to_path_buf).unwrap_or_default();
-    (if rel.as_os_str().is_empty() { wt.to_string() } else { txt(&Path::new(wt).join(rel)) }, r.s("branch").into())
+    if top_of(&wd).is_none() {
+        return (wd, String::new());
+    }
+    (inside(&wd, wt), r.s("branch").into())
 }
 
-fn make_copy(r: &Row, wd: &str) {
+fn make_copy(p: Part, r: &Row, wd: &str) {
     let Some(s) = state(wd) else { return };
     let (top, br) = (Path::new(&s.top), format!("studio/task-{}", r.id()));
     let wt = txt(&top.with_file_name(format!("{}.studio", name_of(top))).join(r.id().to_string()));
@@ -500,14 +618,30 @@ fn make_copy(r: &Row, wd: &str) {
         return db::log(&format!("Could not make a branch copy, so the agent works in your folder itself: {}", why(&out, "")), r.id());
     }
     submodules(&wt);
-    set_task(r.id(), &[("branch", &br), ("base", &s.current), ("worktree", &wt)]);
+    keep(p, &[("branch", &br), ("base", &s.current), ("worktree", &wt)]);
     let more = if s.changed > 0 { " (uncommitted changes there are not in the copy)." } else { "." };
     db::log(&format!("The team works on branch {br}, in its own copy: {wt}. Your folder stays as it is{more}"), r.id());
 }
 
-/// Commit what an agent changed on its request's branch. Returns a line for the log.
+/// Commit what an agent changed on its request's branch, in each source it may change. Returns a line for the log.
 pub fn save(t: &Row, message: &str) -> Option<String> {
-    let r = db::task(root(t).id())?;
+    let mut all = parts(root(t).id());
+    // another task may be half-way in the other sources: leave those to it
+    if let Some(p) = usize::try_from(t.i("only") - 1).ok().and_then(|n| all.get(n)).copied().filter(|p| part(*p).is_some_and(|r| !r.s("worktree").is_empty())) {
+        all = vec![p];
+    }
+    let many = all.len() > 1;
+    let said: Vec<String> = all.into_iter().filter_map(|p| save_part(p, message).map(|s| if many { format!("{}: {s}", label(p)) } else { s })).collect();
+    (!said.is_empty()).then(|| said.join(" "))
+}
+
+/// A source's short name: its folder.
+pub fn label(p: Part) -> String {
+    part(p).map_or(String::new(), |r| name_of(r.s("workdir")))
+}
+
+fn save_part(p: Part, message: &str) -> Option<String> {
+    let r = part(p)?;
     let (wt, br) = (r.s("worktree"), r.s("branch"));
     if wt.is_empty() || !Path::new(wt).is_dir() || say(wt, &["status", "--porcelain"]).is_empty() {
         return None;
@@ -530,9 +664,9 @@ fn working(rid: i64) -> Option<i64> {
 }
 
 /// The request, if its branch may be changed now.
-fn free(rid: i64) -> Res<Row> {
-    let r = db::task(rid).filter(|r| !r.s("worktree").is_empty()).ok_or("This request has no branch copy any more.")?;
-    match working(rid) {
+fn free(p: Part) -> Res<Row> {
+    let r = part(p).filter(|r| !r.s("worktree").is_empty()).ok_or("This request has no branch copy any more.")?;
+    match working(p.0) {
         Some(t) => Err(format!("Task #{t} of this request is still working. Wait until it is done.")),
         None => Ok(r),
     }
@@ -554,8 +688,9 @@ pub struct Changes {
 }
 
 /// What the request's branch holds compared with where it started. None if it has no branch copy.
-pub fn changes(rid: i64) -> Option<Changes> {
-    let r = db::task(rid)?;
+pub fn changes(p: impl Into<Part>) -> Option<Changes> {
+    let p = p.into();
+    let r = part(p)?;
     let (wt, br, base) = (r.s("worktree"), r.s("branch"), r.s("base"));
     if wt.is_empty() || !Path::new(wt).is_dir() {
         return None;
@@ -576,7 +711,7 @@ pub fn changes(rid: i64) -> Option<Changes> {
     let range: Vec<&str> = range.iter().map(String::as_str).collect();
     let diff = |more: &[&str]| if range.is_empty() { String::new() } else { say(wt, &[&["diff"], more, &range[..]].concat()) };
     Some(Changes {
-        busy: working(rid),
+        busy: working(p.0),
         stat: diff(&["--stat"]),
         diff: head(&diff(&[]), 300_000).into(),
         dirty: unsaved(wt).map_or(0, |f| f.len()),
@@ -594,8 +729,9 @@ pub const TYPES: [&str; 3] = ["feature", "bugfix", "hotfix"];
 
 /// (type, branch name) to push the request as: from its Jira issue if it has one now, else from its title. A branch
 /// pushed once keeps its name.
-pub fn suggest_name(rid: i64) -> (String, String) {
-    let r = db::get_task(rid);
+pub fn suggest_name(p: impl Into<Part>) -> (String, String) {
+    let p = p.into();
+    let (rid, r) = (p.0, part(p).unwrap_or_default());
     let done = r.s("pushed_as");
     if !done.is_empty() {
         return (done.split('/').next().unwrap_or("").into(), done.into());
@@ -618,21 +754,65 @@ pub fn suggest_name(rid: i64) -> (String, String) {
     (kind.into(), format!("{kind}/{}{slug}", key.map_or(String::new(), |k| k + "-")))
 }
 
-fn drop_copy(r: &Row, top: &str, force: bool) -> Res<()> {
+fn drop_copy(p: Part, r: &Row, top: &str, force: bool) -> Res<()> {
     let wt = r.s("worktree");
     let (ok, out) = git(&["-C", top, "worktree", "remove", "--force", wt]);
     if !ok {
         return Err(format!("Could not remove the copy {wt} (is a file there open?): {}", tail(&out, 200)));
     }
     git(&["-C", top, "branch", if force { "-D" } else { "-d" }, r.s("branch")]);
-    set_task(r.id(), &[("worktree", "")]);
+    keep(p, &[("worktree", "")]);
     Ok(())
 }
 
 /// Merge the request's branch into the branch it started from, in your folder. Never pushes.
-pub fn merge(rid: i64) -> Res<String> {
-    let r = free(rid)?;
+pub fn merge(p: impl Into<Part>) -> Res<String> {
+    let p = p.into();
+    let (r, s) = can_merge(p)?;
     let (br, base) = (r.s("branch"), r.s("base"));
+    let msg = format!("Merge {br}: {}", head(r.s("title"), 80));
+    if !git(&[&["-C", s.top.as_str()], who(&s.top), &["merge", "--no-ff", "--no-edit", "-m", &msg, br]].concat()).0 {
+        git(&["-C", &s.top, "merge", "--abort"]);
+        return Err(format!("The branch clashes with newer changes on {base}, so nothing was merged. Merge it yourself in Git, or push it."));
+    }
+    drop_copy(p, &r, &s.top, false)?;
+    db::log(&format!("You merged {br} into {base} in {}.", s.top), p.0);
+    Ok(format!("Merged into {base}. Push {base} yourself when you want to share it."))
+}
+
+/// The sources of a request whose changes still wait for you.
+pub fn waiting(rid: i64) -> Vec<Part> {
+    parts(rid).into_iter().filter(|p| part(*p).is_some_and(|r| !r.s("worktree").is_empty() && Path::new(r.s("worktree")).is_dir())).collect()
+}
+
+/// Merge every source of the request. All are checked first, so one that can't be merged stops them all.
+pub fn merge_all(rid: i64) -> Res<String> {
+    let all = waiting(rid);
+    for p in &all {
+        let e = |e: String| format!("Nothing was merged. {}: {e}", label(*p));
+        let (r, s) = can_merge(*p).map_err(e)?;
+        // a Git older than 2.38 can't look ahead (not even main into main); the merge itself still refuses a clash
+        let fits = |from: &str| see(&s.top, &["merge-tree", "--write-tree", r.s("base"), from]).is_some();
+        if !fits(r.s("branch")) && fits(r.s("base")) {
+            return Err(e(format!("the branch clashes with newer changes on {}. Merge it yourself in Git, or push it.", r.s("base"))));
+        }
+    }
+    let mut done = vec![];
+    for p in all {
+        let name = label(p);
+        if let Err(e) = merge(p) {
+            let before = if done.is_empty() { String::new() } else { format!("{} is merged, but ", done.join(", ")) };
+            return Err(format!("{before}{name} is not: {e} Don't release one without the other."));
+        }
+        done.push(name);
+    }
+    Ok(format!("Merged {}. Push them yourself when you want to share them.", done.join(" and ")))
+}
+
+/// The request's source and your folder, if a merge can start now.
+fn can_merge(p: Part) -> Res<(Row, State)> {
+    let r = free(p)?;
+    let base = r.s("base");
     let s = state(r.s("workdir"))
         .filter(|_| !base.is_empty())
         .ok_or("This branch did not start from a branch, so there is nothing to merge it into. Push it instead.")?;
@@ -654,20 +834,14 @@ pub fn merge(rid: i64) -> Res<String> {
             r.s("worktree")
         ));
     }
-    let msg = format!("Merge {br}: {}", head(r.s("title"), 80));
-    if !git(&[&["-C", s.top.as_str()], who(&s.top), &["merge", "--no-ff", "--no-edit", "-m", &msg, br]].concat()).0 {
-        git(&["-C", &s.top, "merge", "--abort"]);
-        return Err(format!("The branch clashes with newer changes on {base}, so nothing was merged. Merge it yourself in Git, or push it."));
-    }
-    drop_copy(&r, &s.top, false)?;
-    db::log(&format!("You merged {br} into {base}."), rid);
-    Ok(format!("Merged into {base}. Push {base} yourself when you want to share it."))
+    Ok((r, s))
 }
 
 /// Send the request's branch to the Git server under `name`, for a pull request there. The first push picks the name (it
 /// must be new on the server); later pushes go to the same branch.
-pub fn push(rid: i64, name: &str) -> Res<String> {
-    let c = changes(rid).filter(|c| !c.url.is_empty()).ok_or("This project has no Git server to push to.")?;
+pub fn push(p: impl Into<Part>, name: &str) -> Res<String> {
+    let p = p.into();
+    let c = changes(p).filter(|c| !c.url.is_empty()).ok_or("This project has no Git server to push to.")?;
     let first = c.pushed_as.is_empty();
     let name = if first { name.trim().to_string() } else { c.pushed_as.clone() };
     if first {
@@ -687,8 +861,8 @@ pub fn push(rid: i64, name: &str) -> Res<String> {
     if !ok {
         return Err(why(&out, &c.url));
     }
-    set_task(rid, &[("pushed_as", &name)]);
-    db::log(&format!("You pushed {} to {} as {name}.", c.branch, c.url), rid);
+    keep(p, &[("pushed_as", &name)]);
+    db::log(&format!("You pushed {} to {} as {name}.", c.branch, c.url), p.0);
     let at = match host_of(&c.url).0 {
         "aws" => "AWS CodeCommit",
         "github" => "GitHub",
@@ -698,11 +872,12 @@ pub fn push(rid: i64, name: &str) -> Res<String> {
 }
 
 /// Throw away the request's copy and its branch on this PC (a pushed copy on the server stays).
-pub fn discard(rid: i64) -> Res<String> {
-    let r = free(rid)?;
+pub fn discard(p: impl Into<Part>) -> Res<String> {
+    let p = p.into();
+    let r = free(p)?;
     let top = state(r.s("workdir")).map_or(r.s("worktree").to_string(), |s| s.top);
-    drop_copy(&r, &top, true)?;
-    db::log(&format!("You discarded {} and its copy.", r.s("branch")), rid);
+    drop_copy(p, &r, &top, true)?;
+    db::log(&format!("You discarded {} and its copy in {top}.", r.s("branch")), p.0);
     Ok(format!("Discarded {}.", r.s("branch")))
 }
 

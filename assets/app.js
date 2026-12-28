@@ -222,7 +222,7 @@
       else if (c.do === 'zoom') { document.documentElement.style.setProperty('--z', c.z); document.documentElement.style.zoom = c.z; }
       else if (c.do === 'theme') document.documentElement.dataset.theme = c.theme;
       else if (c.do === 'set') {   // all: also in the windows behind this one
-        for (const i of $$(`[name="${c.name}"]`, c.all ? document : f)) { if (/radio|checkbox/.test(i.type)) i.checked = c.value.split(',').includes(i.value); else i.value = c.value; i.dispatchEvent(new Event('change', { bubbles: true })); i.dispatchEvent(new Event('input', { bubbles: true })); }
+        for (const i of $$(`[name="${c.name}"]`, c.all ? document : f)) { if (/radio|checkbox/.test(i.type)) i.checked = c.value.split(',').includes(i.value); else i.value = c.value; if (c.value) { const m = i.closest('[data-more]'); if (m) m.hidden = false; } i.dispatchEvent(new Event('change', { bubbles: true })); i.dispatchEvent(new Event('input', { bubbles: true })); }
       } else if (c.do === 'clear') {
         for (const i of $$('textarea,input:not([type=hidden]):not([type=checkbox]):not([type=radio])', f)) if (c.names.includes(i.name)) { i.value = ''; if (i.tagName === 'TEXTAREA') { i.defaultValue = ''; grow(i); } }
         $$('.shot', f).forEach(s => s.remove());
@@ -294,6 +294,11 @@
     right: () => { const r = $('#right'); r.hidden = !r.hidden; document.body.classList.toggle('right-open', !r.hidden); if (!r.hidden) refresh(r); },
     show: t => { const e = document.getElementById(t.dataset.to); e.hidden = !e.hidden; t.setAttribute('aria-expanded', !e.hidden); },
     close: t => t.closest('dialog').close(),
+    more: t => {   // the next hidden source, and the comment for the first folder
+      const h = $$('[data-more][hidden]', formOf(t)), show = h.slice(0, h[0]?.dataset.more === 'about' ? 2 : 1);
+      show.forEach(e => e.hidden = false); t.disabled = h.length <= show.length; $('input', show.at(-1))?.focus();
+    },
+    less: t => { const b = t.closest('[data-more]'), a = $('[data-js="more"]', formOf(t)); $$('input', b).forEach(i => { if (i.type !== 'checkbox') i.value = ''; }); b.hidden = true; a.disabled = false; a.focus(); },
     unpick: () => { sel.clear(); marks(); },
     float: () => chatFloat(),
     clamp: t => t.classList.toggle('clamp2'),

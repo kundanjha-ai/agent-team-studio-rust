@@ -18,6 +18,9 @@ sped up. Real design and work take minutes and use more tokens.*
 ## What it does
 
 - **Creates teams:** answer a few questions, check the design, and it builds the agents.
+- **Solo tasks:** give one agent a small job, without making a team.
+- **My tasks:** your own requests and your own list, apart from the tasks the lead makes, with the time of every step.
+- **Several codes in one job:** for example two boards of one product, with one task per code, and one button to merge them together.
 - **Plans and works:** a lead splits your request into tasks, agents do them, and a reviewer checks the results.
 - **Asks first:** risky steps wait for your OK. It never merges or pushes code by itself.
 - **Shows everything:** a task board, a live pipeline, chats, meetings, token use and limits.

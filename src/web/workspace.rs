@@ -1,5 +1,5 @@
 //! A team's page: its members, the chat and the task board.
-use super::{Form, Reply, chat, common::*, full, html::*, live, lively, skills, tasks, team};
+use super::{Form, Reply, chat, common::*, full, html::*, live, lively, mine, skills, tasks, team};
 use crate::{db, db::Row, team as T, util::*};
 
 /// The members with what they do now. The lead is first.
@@ -124,18 +124,30 @@ pub fn page(tid: i64, r: &Form) -> Res<Reply> {
         )
         .q("sort")
     );
-    full(
-        t.s("name"),
-        &format!("team{tid}"),
-        3,
+    let whole = r.s("show") == "team";
+    let new = h!(
+        "{}{}",
+        btn("New project", "account_tree")
+            .cls("outline")
+            .dlg(format!("/dlg/task/project?team={tid}"))
+            .tip("Give the lead a project: it plans tasks and subtasks and assigns the team"),
+        btn("New task", "add").dlg(format!("/dlg/task/new?team={tid}"))
+    );
+    // the two views have other parts, so this opens the page again instead of changing pieces of it
+    let show = h!(
+        r#"<div class="seg" role="group" aria-label="Which tasks">{}</div>"#,
+        each([("My tasks", false, ""), ("All team tasks", true, "?show=team")], |(label, x, q)| btn(label, "")
+            .cls(if x == whole { "on" } else { "" })
+            .a("aria-pressed", &(x == whole).to_string())
+            .go(format!("/team/{tid}{q}"))
+            .into_html())
+    );
+    let chat_btn = btn("Chat", "forum").cls("outline narrow-only").go(format!("/team/{tid}/chat")).tip("The team chat (shown on the left in wider windows)");
+    let body = if whole {
         h!(
-            r#"{}{}{}<div class="row nw stretch fill g16" style="padding:16px 24px">{}<div class="chat-resize no-shrink" title="Drag to resize the chat"></div>
-<div class="col grow g12" style="min-height:0"><div class="row">{}{}{}{}{}{}{}</div>{}</div></div>{}"#,
-            team::head(tid, "Workspace"),
-            live("strip", strip(tid, t.s("path"))),
-            lively("stuck", "", "padding:0 24px", stuck_banner(tid, 0)),
-            chat::panel(tid),
-            btn("Chat", "forum").cls("outline narrow-only").go(format!("/team/{tid}/chat")).tip("The team chat (shown on the left in wider windows)"),
+            r#"<div class="row">{}{}{}{}{}{}{}</div>{}"#,
+            show,
+            chat_btn,
             live("view", seg("view", &[("board", "Board"), ("list", "List")], if r.s("view") == "list" { "list" } else { "board" })),
             input("q", "", r.s("q")).ph("Search by #id or text").a("aria-label", "Search tasks").cls("grow").sty("min-width:160px").q("q"),
             menu("filter", btn("Filter", "filter_list").cls("outline"), filter),
@@ -144,13 +156,25 @@ pub fn page(tid: i64, r: &Form) -> Res<Reply> {
                 .go(format!("/team/{tid}/jira"))
                 .tip("Browse your Jira tickets and add them as tasks")
                 .into_html()),
-            btn("New project", "account_tree")
-                .cls("outline")
-                .dlg(format!("/dlg/task/project?team={tid}"))
-                .tip("Give the lead a project: it plans tasks and subtasks and assigns the team"),
-            btn("New task", "add").dlg(format!("/dlg/task/new?team={tid}")),
-            lively("board", "col fill", "", board(&t, r)),
-            tasks::pick_bar(tid)
+            new,
+            lively("board", "col fill", "", board(&t, r))
+        )
+    } else {
+        h!(r#"<div class="row">{}{}{}<span class="sp"></span>{}</div>{}"#, show, chat_btn, find("Search my tasks"), new, mine::view(tid))
+    };
+    full(
+        t.s("name"),
+        &format!("team{tid}"),
+        3,
+        h!(
+            r#"{}{}{}<div class="row nw stretch fill g16" style="padding:16px 24px">{}<div class="chat-resize no-shrink" title="Drag to resize the chat"></div>
+<div class="col grow g12" style="min-height:0">{}</div></div>{}"#,
+            team::head(tid, "Workspace"),
+            live("strip", strip(tid, t.s("path"))),
+            lively("stuck", "", "padding:0 24px", stuck_banner(tid, 0)),
+            chat::panel(tid),
+            body,
+            when(whole, || tasks::pick_bar(tid))
         ),
     )
 }
