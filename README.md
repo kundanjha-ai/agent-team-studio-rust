@@ -39,28 +39,17 @@ cd agent-team-studio-rust
 **Windows 10 or 11:** double-click `setup.bat`. It installs what is missing, builds the program and starts it. Next time, use
 **Agent Team Studio (Rust)** on your desktop, or `start.bat`.
 
-**Linux:** needs [Rust](https://rustup.rs) 1.92 or newer, a C compiler and [Claude Code](https://claude.com/claude-code) (run `claude` once to sign in).
+**Linux and Mac** (Mac is new and not tried much yet): in the app folder, run
 
 ```bash
-sudo apt install build-essential git python3 python3-venv
 bash setup.sh
-bash start.sh
 ```
 
-The app opens in your browser at http://127.0.0.1:8090. For a desktop window: `sudo apt install libgtk-3-dev libwebkit2gtk-4.1-dev`,
-then `bash setup.sh --window` and `bash start.sh --window`.
+It also installs what is missing (a C compiler, Git, Rust, Claude Code, and Python for the skill scanner), builds the program, signs you in to
+Claude and starts the app in your browser at http://127.0.0.1:8090. Linux may ask for your password, and a Mac may ask to install Apple's command
+line tools. Next time, run `bash start.sh`. For a desktop window, add `--window` to both. On Linux, it installs packages with apt, dnf or pacman.
 
-**Mac (new, not tried much yet):** needs [Rust](https://rustup.rs) 1.92 or newer, Python 3.12 or newer and [Claude Code](https://claude.com/claude-code)
-(run `claude` once to sign in).
-
-```bash
-xcode-select --install
-brew install python
-bash setup.sh
-bash start.sh
-```
-
-It opens in your browser, as on Linux. The first time you browse for a folder or sign in to an AI, macOS may ask for permission.
+On a Mac, the first time you browse for a folder or sign in to an AI, macOS may ask for permission.
 
 | Option | What it does |
 |---|---|

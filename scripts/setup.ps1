@@ -69,6 +69,15 @@ else { Write-Host "  Not found. If no window opens, run: start.bat --browser" -F
 Write-Host "[4/6] The program (a few minutes the first time)"
 if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) { Install-App 'Rustlang.Rustup' 'Rust' 'https://rustup.rs' }
 if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) { Stop-Setup "Rust is missing." }
+function Test-Rust {   # new enough to build this?
+    $min = [version][regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^rust-version = "([\d.]+)"').Groups[1].Value
+    return ("$(cargo --version)" -match '^cargo (\d+\.\d+)') -and ([version]$Matches[1] -ge $min)
+}
+if (-not (Test-Rust) -and (Get-Command rustup -ErrorAction SilentlyContinue)) {
+    Write-Host "  Updating Rust..."
+    rustup toolchain install stable --profile minimal
+    $env:RUSTUP_TOOLCHAIN = 'stable'   # only for this build: your own default stays as it is
+}
 if (-not (Test-Compiler)) {
     Install-App 'Microsoft.VisualStudio.2022.BuildTools' "Microsoft's C++ build tools" 'https://visualstudio.microsoft.com/visual-cpp-build-tools/' `
         '--wait --passive --norestart --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended'

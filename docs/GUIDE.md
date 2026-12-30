@@ -8,7 +8,7 @@ Double-click **Agent Team Studio (Rust)** on your desktop, or `start.bat` in the
 Closing the window closes the app.
 
 **Linux and Mac:** run `bash start.sh`. The app opens in your browser at http://127.0.0.1:8090. Press Ctrl+C in the terminal to stop it.
-For a desktop window instead, on Linux: `sudo apt install libgtk-3-dev libwebkit2gtk-4.1-dev`, then `bash setup.sh --window` and `bash start.sh --window`.
+For a desktop window instead: `bash setup.sh --window` and `bash start.sh --window`.
 
 If the window doesn't appear, run `start.bat --browser` from PowerShell and open http://127.0.0.1:8090 in your browser.
 
@@ -251,7 +251,7 @@ On the team screen:
 | Problem | Fix |
 |---|---|
 | `setup.bat` says this PC has no winget | Install the program from the link it shows, then run `setup.bat` again |
-| Linux: the skill scanner was not installed | `sudo apt install python3 python3-venv`, then run `bash setup.sh` again |
+| Linux and Mac: the skill scanner was not installed | Check the internet connection, then run `bash setup.sh` again |
 | Linux: the browser doesn't open by itself | Open http://127.0.0.1:8090 yourself |
 | The address is not 8090 | Another program (such as the Python Studio) has that port, so the app took the next free one. `data/studio.log` shows the address |
 | `setup.bat` says you are not signed in to Claude | Run it again and finish the sign-in in the browser |
