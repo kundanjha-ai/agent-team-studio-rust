@@ -231,6 +231,10 @@ On the team screen:
   - a GitHub skill search: about 30–50K tokens
 
   To save usage, set the lead's model to Sonnet, and use Haiku for simple agents.
+- **Other AIs:** **Settings → AI accounts** adds Codex, Google Antigravity and others, and each team can use its own.
+  Only Claude asks you for permission. Antigravity changes files in the team's work folders, runs commands only in its own
+  sandbox, and skips what it isn't allowed to do. Its plan mode is an instruction, not a lock. Gemini CLI needs a paid API
+  key or a company licence: Google ended it for personal accounts in June 2026.
 - **At most 2 agents work at the same time**, to stay within usage limits.
 - **Teams already made elsewhere** (any folder with a `.claude\agents` folder) can be added with
   **New team → Import an existing team**.

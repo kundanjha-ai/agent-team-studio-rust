@@ -4,13 +4,20 @@ use crate::{db, db::Row, trust, util::*};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
-pub const KINDS: [(&str, &str); 5] =
-    [("claude", "Claude"), ("codex", "Codex (ChatGPT)"), ("gemini", "Gemini"), ("opencode", "OpenCode (any AI)"), ("custom", "Custom command")];
+pub const KINDS: [(&str, &str); 6] = [
+    ("claude", "Claude"),
+    ("codex", "Codex (ChatGPT)"),
+    ("agy", "Antigravity (Google)"),
+    ("gemini", "Gemini CLI"),
+    ("opencode", "OpenCode (any AI)"),
+    ("custom", "Custom command"),
+];
 /// What "Add account" offers: name, kind, model hint. The model ids are starting hints; the Model box takes any text.
-pub const PRESETS: [(&str, &str, &str); 10] = [
+pub const PRESETS: [(&str, &str, &str); 11] = [
     ("Claude", "claude", ""),
     ("ChatGPT (Codex)", "codex", ""),
-    ("Gemini", "gemini", ""),
+    ("Google Antigravity (Gemini)", "agy", ""),
+    ("Gemini CLI (paid API key or company licence)", "gemini", ""), // Google ended it for personal accounts on 2026-06-18
     ("Grok (xAI)", "opencode", "xai/grok-4"),
     ("DeepSeek", "opencode", "deepseek/deepseek-chat"),
     ("Mistral", "opencode", "mistral/mistral-large-latest"),
@@ -33,6 +40,8 @@ pub fn install_hint(kind: &str) -> &'static str {
     match kind {
         "claude" => "npm install -g @anthropic-ai/claude-code",
         "codex" => "npm install -g @openai/codex",
+        "agy" if cfg!(windows) => "irm https://antigravity.google/cli/install.ps1 | iex   (in PowerShell; then restart the Studio)",
+        "agy" => "curl -fsSL https://antigravity.google/cli/install.sh | bash   (then restart the Studio)",
         "gemini" => "npm install -g @google/gemini-cli",
         "opencode" => "npm install -g opencode-ai",
         _ => "set the account's command (AI accounts page)",
@@ -42,6 +51,7 @@ pub fn install_hint(kind: &str) -> &'static str {
 fn login_cmd(kind: &str) -> &'static str {
     match kind {
         "codex" => "codex login",
+        "agy" => "agy login",
         "gemini" => "gemini",
         "opencode" => "opencode auth login",
         _ => "claude",
@@ -52,6 +62,7 @@ pub fn models(kind: &str) -> &'static [(&'static str, &'static str)] {
     match kind {
         "claude" => &[("", "Team's own choice"), ("opus", "Opus (best)"), ("sonnet", "Sonnet (faster, cheaper)"), ("haiku", "Haiku (cheapest)")],
         "codex" => &[("", "Codex default model")],
+        "agy" => &[("", "Antigravity default model")], // `agy models` lists what the account has
         "gemini" => &[("", "Gemini default (auto)"), ("pro", "Pro"), ("flash", "Flash (cheaper)"), ("flash-lite", "Flash-Lite (cheapest)")],
         "opencode" => &[("", "OpenCode default model")],
         _ => &[("", "Set in the command")],
@@ -92,6 +103,10 @@ pub fn add(name: &str, kind: &str, model: &str, cmd: &str) -> Res<i64> {
     }
     if kind == "custom" && cmd.trim().is_empty() {
         return Err("A Custom command account needs its command line.".into());
+    }
+    if kind == "agy" && all_accounts().iter().any(|a| a.s("kind") == kind) {
+        // its login is in the system's key store, not in a folder: a second one would silently be the same login
+        return Err("Antigravity keeps one login per computer, so it can be added only once. Choose its model per team instead.".into());
     }
     let rank = db::num("SELECT COALESCE(MAX(rank),0) FROM accounts", []) + 1;
     let name = if name.trim().is_empty() { kind_name(kind) } else { name.trim() };
@@ -157,7 +172,7 @@ pub fn signed_in(a: &Row) -> Option<bool> {
         "codex" => Some(own.unwrap_or_else(|| home().join(".codex")).join("auth.json").exists()),
         "custom" => Some(true),
         _ if a.s("model").starts_with("ollama/") => Some(true),
-        "opencode" => None,
+        "agy" | "opencode" => None,
         _ => own.unwrap_or_else(home).join(".gemini").join("oauth_creds.json").exists().then_some(true),
     }
 }

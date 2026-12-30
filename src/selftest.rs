@@ -286,6 +286,8 @@ fn whole_studio() {
     git(fw);
     two_boards(fw);
     library(fw, qa);
+    let google = || crate::ai::add("Google", "agy", "", "");
+    assert!(google().is_ok() && google().is_err()); // one login per computer
     screens(fw, qa);
 }
 

@@ -59,7 +59,7 @@ pub fn page() -> Res<Reply> {
         "{}{}",
         row(
             "AI accounts",
-            "Sign in to Claude, Codex (ChatGPT) or Gemini, and choose which one is used.",
+            "Sign in to Claude, Codex (ChatGPT) or Google Antigravity, and choose which one is used.",
             btn("Manage", "").outline().go("/accounts").into_html()
         ),
         row(

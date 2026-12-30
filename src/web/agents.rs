@@ -6,6 +6,7 @@ fn ai_badge(kind: &str, size: i64) -> Html {
     let (letter, hue) = match kind {
         "claude" => ("C", "pnk"),
         "codex" => ("X", "ok"),
+        "agy" => ("A", "run"),
         "gemini" => ("G", "run"),
         "opencode" => ("O", "vio"),
         "custom" => ("$", "cyn"),
@@ -202,7 +203,7 @@ pub fn page() -> Res<Reply> {
 <div class="panel col g12" style="padding:18px 20px" data-form><div class="b t16">Add account</div>
 <div class="row low g12">{}{}<div data-show="preset!={}">{}</div></div>
 <div data-show="preset={}">{}</div><div>{}</div>
-<div class="muted t12">Claude, ChatGPT (Codex) and Gemini use their own free command-line tools. Grok, DeepSeek, Mistral, Qwen, local Ollama models and many more run through OpenCode (one free tool; you add each provider's key there with Sign in). Anything else: Custom command. Non-Claude teams work with simpler permissions and their token counts may be estimates.</div></div></div>"#,
+<div class="muted t12">Claude, ChatGPT (Codex) and Google Antigravity use their own free command-line tools. Gemini CLI no longer works with personal Google accounts: use Antigravity. Grok, DeepSeek, Mistral, Qwen, local Ollama models and many more run through OpenCode (one free tool; you add each provider's key there with Sign in). Anything else: Custom command. Non-Claude teams never show you “Asked for permission”: each tool follows its own limits. Their token counts may be estimates.</div></div></div>"#,
             live(
                 "accts",
                 h!(

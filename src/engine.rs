@@ -1,7 +1,7 @@
 //! Runs one AI turn without a window (`claude -p`, codex, gemini, opencode or your own command) and reads its output.
 //! Uses your own login and the team folder's .claude/ settings (its allow/ask/deny rules stay in force).
 use crate::{ai, db, db::Row, images, scan, trust, util::*};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -480,7 +480,7 @@ fn brief(cwd: &str, agent: &str) -> String {
     if parts.is_empty() { String::new() } else { parts.join("\n\n") + "\n\n---\n\n" }
 }
 
-/// One turn with Codex, Gemini CLI, OpenCode (Grok, DeepSeek, Mistral, Qwen, local models...) or your own command.
+/// One turn with Codex, Antigravity, Gemini CLI, OpenCode (Grok, DeepSeek, Mistral, Qwen, local models...) or your own command.
 /// No permission prompts (each tool has its own sandbox: read-only for plan mode). Token counts are the tool's own or
 /// estimated.
 fn run_other(a: &Row, team: Option<&Row>, r: Run) -> Out {
@@ -501,8 +501,8 @@ fn run_other(a: &Row, team: Option<&Row>, r: Run) -> Out {
     }
     let mut text = brief(&r.cwd, &r.agent) + &r.prompt;
     let plain = kind == "opencode" || kind == "custom";
-    if r.plan && plain {
-        // no read-only switch known for these: say it plainly
+    if r.plan && (plain || kind == "agy") {
+        // no read-only switch known for these (Antigravity's plan mode is an instruction, not a lock): say it plainly
         text = format!("PLAN ONLY: read and think, but do not create, change or delete any file.\n\n{text}");
     }
     let mut pfile = None;
@@ -517,6 +517,21 @@ fn run_other(a: &Row, team: Option<&Row>, r: Run) -> Out {
                 c.args(["-m", &model]);
             }
             c.arg("-");
+            c
+        }
+        "agy" => {
+            let mut c = cmd(which("agy").unwrap_or_default());
+            // its own server, so Stop really stops it; commands only in its sandbox, whatever the user's own settings say
+            c.args(["--no-server", "--input-format", "stream-json", "--output-format", "stream-json"]);
+            c.args(["--mode", if r.plan { "plan" } else { "accept-edits" }, "--settings"]);
+            c.arg(json!({"toolPermission": if r.plan { "request-review" } else { "proceed-in-sandbox" }}).to_string());
+            for d in dirs.iter().skip(1) {
+                c.args(["--add-dir", d]);
+            }
+            if !model.is_empty() {
+                c.args(["--model", &model]);
+            }
+            text = json!({"event": "user", "message": {"content": text}}).to_string() + "\n";
             c
         }
         "gemini" => {
@@ -576,6 +591,9 @@ fn run_other(a: &Row, team: Option<&Row>, r: Run) -> Out {
         if kind == "codex" {
             codex_line(l, &mut out, &say);
         }
+        if kind == "agy" {
+            agy_line(l, &mut out, &say);
+        }
     });
     if let Some(f) = pfile {
         let _ = std::fs::remove_file(f);
@@ -587,6 +605,9 @@ fn run_other(a: &Row, team: Option<&Row>, r: Run) -> Out {
             return out;
         }
     };
+    if kind == "agy" && code == 0 && !err.trim().is_empty() {
+        say(&format!("Antigravity: {}", tail(err.trim(), 500))); // it names here what it wasn't allowed to do
+    }
     if kind == "gemini" {
         let d: Value =
             raw.find('{').zip(raw.rfind('}')).filter(|(i, j)| i < j).and_then(|(i, j)| serde_json::from_str(&raw[i..=j]).ok()).unwrap_or(Value::Null);
@@ -609,10 +630,44 @@ fn run_other(a: &Row, team: Option<&Row>, r: Run) -> Out {
         let e = [err.trim(), raw.trim()].into_iter().find(|s| !s.is_empty()).map_or(format!("exit code {code}"), |s| tail(s, 800).into());
         out.error = e;
     }
+    if kind == "agy" && out.text.is_empty() && out.error.is_empty() {
+        out.error = "Antigravity ended without an answer.".into();
+    }
     if out.tokens == 0 {
         out.tokens = (r.prompt.len() + raw.len()) as i64 / 4; // no count from the tool: about 4 characters a token
     }
     out
+}
+
+fn agy_line(l: &str, out: &mut Out, say: &dyn Fn(&str)) {
+    let Ok(ev) = serde_json::from_str::<Value>(l) else { return };
+    let n = |u: &Value, k: &str| u[k].as_i64().unwrap_or(0);
+    let (step, end) = (&ev["step_update"], &ev["result"]);
+    if step["state"] == "DONE" {
+        out.tokens += n(&step["usage"], "total_tokens"); // counts even if it is stopped halfway
+        out.cached += n(&step["usage"], "cache_read_tokens");
+    }
+    if step["step_type"] == "agent_response" {
+        out.text += step["text_delta"].as_str().unwrap_or("");
+        if step["state"] == "DONE" {
+            let t = std::mem::take(&mut out.text);
+            if !t.trim().is_empty() {
+                say(t.trim());
+            }
+        }
+    } else if step["step_type"] == "tool" && step["state"] == "DONE" {
+        let p = &step["tool_info"]["parameters"];
+        let what = p["CommandLine"].as_str().map_or_else(|| if p.is_null() { String::new() } else { p.to_string() }, str::to_string);
+        say(&format!("→ {} {}", step["tool_name"].as_str().unwrap_or("tool"), head(&what, 150)));
+    }
+    if end.is_object() {
+        out.text = end["response"].as_str().unwrap_or("").trim().into();
+        (out.tokens, out.cached) = (n(&end["usage"], "total_tokens"), n(&end["usage"], "cache_read_tokens"));
+        if end["status"] != "SUCCESS" {
+            let why = end["error"].as_str().filter(|e| !e.is_empty()).or(end["status"].as_str()).unwrap_or("no reason given");
+            out.error = format!("Antigravity: {why}");
+        }
+    }
 }
 
 fn codex_line(l: &str, out: &mut Out, say: &dyn Fn(&str)) {
@@ -642,7 +697,6 @@ fn codex_line(l: &str, out: &mut Out, say: &dyn Fn(&str)) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     #[test]
     fn stream() {
@@ -664,6 +718,28 @@ mod tests {
         s.line(r#"{"type":"result","result":"ok","usage":{"input_tokens":5,"output_tokens":6},"session_id":"s","total_cost_usd":0.5,"modelUsage":{"a":{},"b":{}}}"#, &say);
         assert_eq!((s.out.tokens, s.out.text.as_str(), s.out.model.as_str(), s.ended), (11, "ok", "a, b", true));
         assert_eq!(*lock(&said), ["hi", "→ Bash ls"]);
+    }
+
+    #[test]
+    fn antigravity() {
+        let said = Mutex::new(vec![]);
+        let say = |t: &str| lock(&said).push(t.to_string());
+        let mut out = Out::default();
+        for l in [
+            r#"{"event":"init","init":{"permission_mode":"request-review"}}"#,
+            r#"{"event":"step_update","step_update":{"state":"ACTIVE","step_type":"agent_response","text_delta":"I will "}}"#,
+            r#"{"event":"step_update","step_update":{"state":"DONE","step_type":"agent_response","text_delta":"look.\n","usage":{"cache_read_tokens":5,"total_tokens":100}}}"#,
+            r#"{"event":"step_update","step_update":{"state":"DONE","step_type":"tool","tool_name":"run_command","tool_info":{"parameters":{"CommandLine":"echo hi"}}}}"#,
+            "not json",
+        ] {
+            agy_line(l, &mut out, &say);
+        }
+        assert_eq!((out.tokens, out.cached, out.text.as_str()), (100, 5, ""));
+        assert_eq!(*lock(&said), ["I will look.", "→ run_command echo hi"]);
+        agy_line(r#"{"event":"result","result":{"status":"SUCCESS","response":"done\n","usage":{"cache_read_tokens":9,"total_tokens":120}}}"#, &mut out, &say);
+        assert_eq!((out.tokens, out.cached, out.text.as_str(), out.error.as_str()), (120, 9, "done", ""));
+        agy_line(r#"{"event":"result","result":{"status":"ERROR","response":"","error":"quota exceeded"}}"#, &mut out, &say);
+        assert!(out.error == "Antigravity: quota exceeded" && ai::is_limit(&out.error));
     }
 
     #[test]

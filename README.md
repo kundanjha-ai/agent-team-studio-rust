@@ -67,7 +67,7 @@ The [user guide](docs/GUIDE.md) shows the rest: your first team, tasks, approval
 
 The app itself is Rust. It starts these programs, which are not:
 
-- **Claude Code** runs the agents. Codex, Gemini and OpenCode are optional.
+- **Claude Code** runs the agents. Codex, Google Antigravity, Gemini CLI and OpenCode are optional.
 - **Git** for branches, and `gh` if you have it, for GitHub.
 - **NVIDIA SkillSpector** checks every skill before it is added. It is a Python program and lives in `.scanner/`. Without it the app
   works, but can't add skills or build teams.
