@@ -1296,6 +1296,19 @@ fn unescape(s: &str) -> String {
 
 /// Opens every page and window the app links to, starting at Home, and checks that each button leads somewhere.
 fn screens(fw: i64, qa: i64) {
+    // "Needs you" has its own page, marked in the menu, and it says so when nothing waits
+    let open = |url: &str| String::from_utf8_lossy(&web::dispatch(false, url, "", false, b"").body).into_owned();
+    let here = r#"on" aria-current="page" href="/waiting""#;
+    db::ex("UPDATE tasks SET status='cancelled' WHERE status='needs_you'", []);
+    let empty = open("/waiting");
+    assert!(empty.contains(here) && empty.contains("Nothing needs you right now") && !open("/").contains(here));
+    let many: Vec<i64> = (0..20).map(|i| add(fw, &format!("waits {i}"), "dev")).collect();
+    many.iter().for_each(|i| wait_for_you(*i, "which one?"));
+    let (all, short) = (open("/waiting"), open("/"));
+    let has = |p: &str, i: i64| p.contains(&format!("/task/{i}\""));
+    assert!(many.iter().all(|i| has(&all, *i)) && all.contains("Search what needs you"));
+    assert!(short.contains("See all 20") && !has(&short, many[19]));
+    many.into_iter().for_each(work::cancel);
     // something of every kind to show
     for (i, (st, reason)) in
         [("todo", ""), ("needs_you", "which version?"), ("done", ""), ("approved", ""), ("stopped", "Paused by you."), ("needs_you", work::HW_ASK)]
@@ -1319,6 +1332,7 @@ fn screens(fw: i64, qa: i64) {
     let mut todo: Vec<String> = [
         "/",
         "/solo",
+        "/waiting",
         "/create",
         "/create?idea=0",
         "/assistant",

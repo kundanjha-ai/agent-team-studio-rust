@@ -204,12 +204,16 @@ fn kind(x: &Row) -> &'static str {
     }
 }
 
-fn attention() -> Html {
+/// Everything that waits for you: all of it on its own page, the first few on Home.
+fn attention(most: usize) -> Html {
     let rows = db::q("SELECT t.*, m.name team FROM tasks t JOIN teams m ON m.id=t.team_id WHERE t.status='needs_you' ORDER BY t.id", []);
     h!(
-        r#"<div class="panel list"><h2>Waiting for you</h2>{}{}{}</div>"#,
-        when(rows.is_empty(), || h!(r#"<div class="it tx2">All clear. Plans, permission requests and questions from your teams appear here.</div>"#)),
-        each(rows.iter().take(15).enumerate(), |(i, x)| {
+        r#"<div class="panel list">{}{}{}{}</div>"#,
+        when(most < usize::MAX, || h!("<h2>Waiting for you</h2>")),
+        when(rows.is_empty(), || h!(
+            r#"<div class="it tx2">Nothing needs you right now. Plans, permission requests and questions from your teams appear here.</div>"#
+        )),
+        each(rows.iter().take(most).enumerate(), |(i, x)| {
             let kind = kind(x);
             let (act, hue, ic) = match kind {
                 "Plan" => ("Review plan", "vio", "view_list"),
@@ -218,7 +222,7 @@ fn attention() -> Html {
                 _ => ("Answer", "pnk", "chat_bubble_outline"),
             };
             h!(
-                r#"<div class="it row g16"><div class="av tint {}" style="width:40px;height:40px">{}</div><div style="flex:1 1 240px;min-width:0"><div class="row muted t13"><span class="hue sb {}">{}</span><span>{}</span><span>#{}</span><span>from {}</span>{}</div><div class="t15 sb any" style="margin-top:6px">{}</div><div class="tx2 any">{}</div></div>{}</div>"#,
+                r#"<div class="it row g16" data-item><div class="av tint {}" style="width:40px;height:40px">{}</div><div style="flex:1 1 240px;min-width:0"><div class="row muted t13"><span class="hue sb {}">{}</span><span>{}</span><span>#{}</span><span>from {}</span>{}</div><div class="t15 sb any" style="margin-top:6px">{}</div><div class="tx2 any">{}</div></div>{}</div>"#,
                 hue,
                 icon(ic, 20, ""),
                 hue,
@@ -232,7 +236,23 @@ fn attention() -> Html {
                 btn(act, "").cls(if i == 0 { "" } else { "outline" }).go(format!("/task/{}", x.id()))
             )
         }),
-        when(rows.len() > 15, || h!(r#"<div class="it muted">{} more, in each team's Workspace</div>"#, rows.len() - 15))
+        when(rows.len() > most, || h!(r#"<a class="it" style="display:block" href="/waiting">See all {}</a>"#, rows.len()))
+    )
+}
+
+/// The "Needs you" page.
+pub fn waiting() -> Res<Reply> {
+    let n = db::num("SELECT COUNT(*) FROM tasks WHERE status='needs_you'", []);
+    page_(
+        "Needs you",
+        "waiting",
+        3,
+        h!(
+            r#"<div class="col g16"><div class="row"><div class="sp"><h1>Needs you</h1><p class="tx2 t15 mt8">Your teams wait here for your answer. A task goes on as soon as you decide.</p></div>{}</div>{}{}</div>"#,
+            when(n > 5, || find("Search what needs you").into_html()),
+            live("waiting", attention(usize::MAX)),
+            no_match()
+        ),
     )
 }
 
@@ -245,7 +265,7 @@ pub fn page(_r: &Form) -> Res<Reply> {
         h!(
             r#"<div class="col" style="gap:26px"><header class="row g16 low"><div style="flex:1 1 320px">{}</div>{}{}{}{}</header>{}
 <div id="how" class="panel p16"{}><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px 28px">{}</div></div>
-<div class="row g16 top"><div id="attention" style="flex:1.4 1 420px;min-width:0">{}</div><div style="flex:1 1 330px;min-width:0">{}</div></div>{}<div class="col g12"><div class="row"><h2 class="t15 sp">Teams</h2>{}{}</div>{}{}</div></div>"#,
+<div class="row g16 top"><div style="flex:1.4 1 420px;min-width:0">{}</div><div style="flex:1 1 330px;min-width:0">{}</div></div>{}<div class="col g12"><div class="row"><h2 class="t15 sp">Teams</h2>{}{}</div>{}{}</div></div>"#,
             live("head", headline()),
             solo::new_button().outline(),
             btn("How it works", "").outline().js("show").a("data-to", "how").a("aria-expanded", &none.to_string()),
@@ -254,7 +274,7 @@ pub fn page(_r: &Form) -> Res<Reply> {
             live("stuck", stuck_banner(0, 0)),
             Html(if none { "" } else { " hidden" }.into()),
             each(STEPS, |(a, b)| h!(r#"<div><div class="sb">{}</div><div class="tx2 t13">{}</div></div>"#, a, b)),
-            live("needs", attention()),
+            live("needs", attention(5)),
             live("working", working()),
             live("stages", stages()),
             when(db::num("SELECT COUNT(*) FROM teams WHERE hidden=0", []) > 1, || find("Search teams").into_html()),

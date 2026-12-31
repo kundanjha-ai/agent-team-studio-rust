@@ -166,7 +166,7 @@ pub fn left(r: &Form) -> Html {
             h!(
                 r#"<div class="col g2">{}{}{}{}{}{}{}</div>"#,
                 link("home", "Home", "/", "home"),
-                link("notifications", "Needs you", "/#attention", ""),
+                link("notifications", "Needs you", "/waiting", "waiting"),
                 link("person", "Solo tasks", "/solo", "solo"),
                 link("view_list", "All teams", "/teams", "teams"),
                 link("event_repeat", "Schedules", "/schedules", "schedules"),

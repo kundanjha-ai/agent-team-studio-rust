@@ -109,7 +109,7 @@ On the team screen:
   Start with a name (`Hi Leo, …`) or type `@name` anywhere to choose who replies.
 - **Switch "Running" on** at the top, so agents start working on tasks.
 - **Task board (middle):** To do → In progress → Review → Needs you → Done → Approved.
-- **Needs you:** anything waiting for you appears at the top and on Home. This could be a permission an agent
+- **Needs you:** anything waiting for you appears at the top, on Home and on the **Needs you** page in the side menu. This could be a permission an agent
   asks for, a question, or a decision. Click it, read it, then allow it or reply.
 - **Tasks:** press **+ Task** (or **Add task** in To do) to create one: subject, assignee (or Unassigned),
   priority, due date, description, "done when", labels, Jira key, and which tasks it waits for.

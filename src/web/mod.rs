@@ -223,6 +223,7 @@ pub fn there(table: &str, id: i64) -> Res<db::Row> {
 fn get(p: &[&str], r: &Form) -> Res<Reply> {
     match p {
         [] => home::page(r),
+        ["waiting"] => home::waiting(),
         ["teams"] => teams::all(r),
         ["group", g] => teams::group(id(g)),
         ["library"] => library::page(r),
