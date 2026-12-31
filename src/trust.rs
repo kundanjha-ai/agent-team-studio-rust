@@ -50,6 +50,9 @@ pub fn trust(path: &str, cfg: &Path) -> Res<()> {
         }
         data["projects"][&key]["hasTrustDialogAccepted"] = json!(true);
         let tmp = cfg.with_extension("json.studio-tmp");
+        if cfg.exists() {
+            std::fs::copy(cfg, &tmp).map_err(|e| e.to_string())?; // on Linux and Mac this also keeps it private to you
+        }
         write(&tmp, serde_json::to_string_pretty(&data).map_err(|e| e.to_string())?)?;
         return std::fs::rename(&tmp, cfg).map_err(|e| e.to_string());
     }
@@ -65,7 +68,11 @@ fn trust_works() {
     write(team.join(".claude/settings.json"), "{}").unwrap();
     let t = team.to_string_lossy();
     assert!(needs_trust(&t) && !trusted(&t, &cfg));
+    #[cfg(unix)]
+    std::fs::set_permissions(&cfg, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
     trust(&t, &cfg).unwrap();
+    #[cfg(unix)]
+    assert_eq!(std::os::unix::fs::PermissionsExt::mode(&cfg.metadata().unwrap().permissions()) & 0o777, 0o600, "still private");
     assert!(trusted(&t, &cfg) && trusted(&team.join("sub").to_string_lossy(), &cfg));
     assert_eq!(serde_json::from_str::<Value>(&text_of(&cfg)).unwrap()["other"], 1);
 }

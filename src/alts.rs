@@ -48,7 +48,7 @@ pub fn skill_dir(tid: i64, name: &str) -> PathBuf {
 
 pub fn need_of(tid: i64, name: &str) -> String {
     let (fm, _) = T::frontmatter(&skill_dir(tid, name).join("SKILL.md"));
-    fm.get("description").map(|d| d.trim_matches(['"', '\'']).to_string()).filter(|d| !d.is_empty()).unwrap_or_else(|| name.into())
+    fm.get("description").cloned().filter(|d| !d.is_empty()).unwrap_or_else(|| name.into())
 }
 
 /// Where a team's skill came from: the text of its SOURCE.md, or "" if nobody recorded it.

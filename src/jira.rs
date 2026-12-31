@@ -104,6 +104,13 @@ fn text(adf: &Value) -> String {
     if adf["type"] == "text" {
         return adf["text"].as_str().unwrap_or("").into();
     }
+    if adf["type"] == "hardBreak" {
+        return "\n".into(); // Shift+Enter
+    }
+    // a mention, emoji or status has its text in its attributes, a link card its address
+    if let Some(s) = ["text", "url", "shortName"].iter().find_map(|k| adf["attrs"][k].as_str()) {
+        return if adf["type"] == "blockCard" || adf["type"] == "embedCard" { format!("{s}\n") } else { s.into() };
+    }
     let inner: String = adf["content"].as_array().into_iter().flatten().map(text).collect();
     let block = ["paragraph", "heading", "listItem", "codeBlock"].contains(&adf["type"].as_str().unwrap_or(""));
     if block { inner + "\n" } else { inner }
@@ -289,6 +296,15 @@ pub fn transition(key: &str, id: &str) -> Res<()> {
 fn documents() {
     let d = json!({"type": "doc", "content": [{"type": "heading", "content": [{"type": "text", "text": "A"}]}, {"type": "paragraph", "content": [{"type": "text", "text": "b"}, {"type": "text", "text": "c"}]}]});
     assert_eq!(text(&d), "A\nbc\n");
+    let d = json!({"type": "doc", "content": [
+        {"type": "paragraph", "content": [
+            {"type": "text", "text": "ask "}, {"type": "mention", "attrs": {"id": "1", "text": "@Asha"}}, {"type": "hardBreak"},
+            {"type": "text", "text": "see "}, {"type": "inlineCard", "attrs": {"url": "https://example.com/a"}}
+        ]},
+        {"type": "blockCard", "attrs": {"url": "https://example.com/b"}},
+        {"type": "codeBlock", "attrs": {"language": "rust"}, "content": [{"type": "text", "text": "x"}]}
+    ]});
+    assert_eq!(text(&d), "ask @Asha\nsee https://example.com/a\nhttps://example.com/b\nx\n");
     let i =
         issue(&json!({"key": "FW-1", "fields": {"summary": "s", "priority": {"name": "High"}, "updated": "2026-12-01T10:20:30.000+0530", "subtasks": [1]}}));
     assert_eq!((i.priority.as_str(), i.updated.as_str(), i.subtasks), ("high", "2026-12-01 10:20", 1));

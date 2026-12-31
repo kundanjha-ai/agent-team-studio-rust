@@ -1737,6 +1737,7 @@ pub fn remove_team(team_id: i64) {
 /// At startup: no agent survives a restart, so tasks left 'running' go back to To do and run again.
 pub fn recover() {
     db::ex("UPDATE test_runs SET status='stopped', note='The Studio was closed.' WHERE status='running'", []);
+    crate::meetings::recover();
     db::ex("UPDATE tasks SET run_review='' WHERE run_review=?", [lessons::PENDING]);
     // the lead's questions from before they had a kind of their own, and the tasks that wait for the answers
     db::ex(

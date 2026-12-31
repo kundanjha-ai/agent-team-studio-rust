@@ -839,6 +839,13 @@ fn groups_and_meetings(fw: i64) -> i64 {
     let m2 = meetings::create("kickoff", "2.0", &[(fw, "lead".into()), (qa, "lead".into())], 0, g, 3, 250);
     meetings::run(m2);
     assert!(meetings::get(m2).unwrap().s("transcript").contains("Token cap"));
+    // closed during a meeting: it has ended, and what was said stays
+    for st in ["running", "stopping"] {
+        db::ex("UPDATE meetings SET status=? WHERE id=?", (st, m2));
+        meetings::recover();
+        let x = meetings::get(m2).unwrap();
+        assert!(x.s("status") == "done" && x.s("transcript").contains("Token cap") && x.s("transcript").contains("was closed"), "{x:?}");
+    }
     qa
 }
 

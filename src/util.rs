@@ -3,7 +3,7 @@ use regex::Regex;
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
-use std::sync::{LazyLock, Mutex, MutexGuard};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 
 /// Errors shown to the user are plain sentences.
 pub type Res<T> = Result<T, String>;
@@ -247,34 +247,57 @@ pub struct Done {
     pub err: String,
 }
 
-/// Runs a program to its end, at most `secs` seconds.
+/// Runs a program to its end, at most `secs` seconds. Something it leaves running in the background may hold its output
+/// open: 2 seconds after the program's own end, what came until then is the result.
 pub fn capture(mut c: Command, secs: u64) -> Res<Done> {
-    use std::{io::Read, process::Stdio, sync::mpsc::channel, time::Duration};
+    use std::{io::ErrorKind, io::Read, process::Stdio, sync::mpsc, time::Duration, time::Instant};
+    fn read(mut r: impl Read + Send + 'static, done: mpsc::Sender<()>) -> Arc<Mutex<Vec<u8>>> {
+        let all = Arc::new(Mutex::new(vec![]));
+        let to = all.clone();
+        std::thread::spawn(move || {
+            let mut b = [0; 8192];
+            loop {
+                match r.read(&mut b) {
+                    Ok(n) if n > 0 => lock(&to).extend_from_slice(&b[..n]),
+                    Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                    _ => break,
+                }
+            }
+            let _ = done.send(());
+        });
+        all
+    }
     let mut child = c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
-    let (tx, rx) = channel();
-    let (mut so, mut se, tx2) = (child.stdout.take().expect("piped"), child.stderr.take().expect("piped"), tx.clone());
-    let read = |r: &mut dyn Read| {
-        let mut b = vec![];
-        let _ = r.read_to_end(&mut b);
-        String::from_utf8_lossy(&b).replace("\r\n", "\n")
-    };
-    std::thread::spawn(move || tx.send((false, read(&mut so))));
-    std::thread::spawn(move || tx2.send((true, read(&mut se))));
-    let (mut out, mut err) = (String::new(), String::new());
-    let end = std::time::Instant::now() + Duration::from_secs(secs);
-    for _ in 0..2 {
-        match rx.recv_timeout(end.saturating_duration_since(std::time::Instant::now())) {
-            Ok((true, t)) => err = t,
-            Ok((_, t)) => out = t,
-            Err(_) => {
+    let (tx, rx) = mpsc::channel();
+    let out = read(child.stdout.take().expect("piped"), tx.clone());
+    let err = read(child.stderr.take().expect("piped"), tx.clone());
+    let (mut open, mut code, mut end) = (2, None, Instant::now() + Duration::from_secs(secs));
+    loop {
+        if open == 0 {
+            std::thread::sleep(Duration::from_millis(1));
+        } else if rx.recv_timeout(Duration::from_millis(20)).is_ok() {
+            open -= 1;
+        }
+        if code.is_none()
+            && let Some(s) = child.try_wait().map_err(|e| e.to_string())?
+        {
+            code = Some(s.code().unwrap_or(-1));
+            end = Instant::now() + Duration::from_secs(2);
+        }
+        let late = Instant::now() >= end;
+        match code {
+            Some(code) if open == 0 || late => {
+                let text = |b: &Mutex<Vec<u8>>| String::from_utf8_lossy(&lock(b)).replace("\r\n", "\n");
+                return Ok(Done { code, out: text(&out), err: text(&err) });
+            }
+            None if late => {
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err(format!("it took longer than {secs} seconds"));
             }
+            _ => {}
         }
     }
-    let code = child.wait().map_err(|e| e.to_string())?.code().unwrap_or(-1);
-    Ok(Done { code, out, err })
 }
 
 /// Percent-encodes text for a web address; characters in `safe` stay.
@@ -371,7 +394,7 @@ pub fn guarded<T>(f: impl FnOnce() -> T) -> Res<T> {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     #[test]
     fn missing_paths_resolve_like_their_folder() {
@@ -386,6 +409,32 @@ mod tests {
             l
         };
         assert_eq!(resolve(other.join("no/x/../file.c")), resolve(&d).join("no").join("file.c"));
+    }
+
+    /// Prints "hi" and ends, but leaves something running for `secs` seconds that holds its output open.
+    pub fn leaves_one_running(secs: u32) -> Command {
+        #[cfg(windows)]
+        let (sh, args) = ("cmd", ["/c".to_string(), format!("echo hi& start /b ping -n {} 127.0.0.1", secs + 1)]);
+        #[cfg(not(windows))]
+        let (sh, args) = ("sh", ["-c".to_string(), format!("echo hi; sleep {secs} &")]);
+        let mut c = cmd(sh);
+        c.args(args);
+        c
+    }
+
+    #[test]
+    fn a_program_that_leaves_one_running() {
+        let d = capture(leaves_one_running(10), 6).unwrap();
+        assert!(d.code == 0 && d.out.contains("hi"), "{} {}", d.out, d.err);
+        #[cfg(windows)]
+        let mut c = cmd("ping");
+        #[cfg(windows)]
+        c.args(["-n", "10", "127.0.0.1"]);
+        #[cfg(not(windows))]
+        let mut c = cmd("sleep");
+        #[cfg(not(windows))]
+        c.arg("10");
+        assert!(capture(c, 1).err().unwrap().contains("longer than 1 seconds"));
     }
 
     #[test]

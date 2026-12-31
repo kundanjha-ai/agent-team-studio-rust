@@ -299,8 +299,14 @@ fn drive(mut c: Command, key: &str, prompt: String, mut line: impl FnMut(&str)) 
     let (done, wait) = mpsc::channel::<()>();
     let (p2, limit) = (proc.clone(), Duration::from_secs(60 * db::pref_n("run_minutes").max(1) as u64));
     std::thread::spawn(move || {
-        if wait.recv_timeout(limit) == Err(mpsc::RecvTimeoutError::Timeout) {
-            p2.kill();
+        let (start, mut ended) = (std::time::Instant::now(), 0);
+        while wait.recv_timeout(Duration::from_secs(1)) == Err(mpsc::RecvTimeoutError::Timeout) {
+            // it ended by itself, but something it left running holds its output open: that would keep us waiting
+            ended += i32::from(matches!(lock(&p2.child).try_wait(), Ok(Some(_))));
+            if ended > 3 || start.elapsed() >= limit {
+                p2.kill();
+                break;
+            }
         }
     });
     let mut r = BufReader::new(stdout.expect("piped"));
@@ -777,6 +783,9 @@ mod tests {
         let mut got = String::new();
         let (code, err) = drive(c, "t-drive", "x".into(), |l| got += l).unwrap();
         assert_eq!((code, got.trim(), err.trim()), (3, "hello", "bad"));
+        let (t, mut got) = (std::time::Instant::now(), String::new());
+        let (code, _) = drive(crate::util::tests::leaves_one_running(25), "t-left", String::new(), |l| got += l).unwrap();
+        assert!(code == 0 && got.contains("hi") && t.elapsed().as_secs() < 15, "{code} {got}");
         assert!(drive(cmd("no-such-program-x"), "t", String::new(), |_| {}).is_err() && !stop("t-drive"));
     }
 }

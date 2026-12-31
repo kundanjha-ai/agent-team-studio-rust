@@ -28,7 +28,7 @@ pub fn about(x: &Draft) -> String {
     if !x.why.is_empty() {
         return x.why.clone();
     }
-    T::frontmatter(&x.folder.join("SKILL.md")).0.get("description").map_or(String::new(), |d| d.trim_matches(['"', '\'']).into())
+    T::frontmatter(&x.folder.join("SKILL.md")).0.get("description").cloned().unwrap_or_default()
 }
 
 /// The top of a skill's card: shield, name, score.

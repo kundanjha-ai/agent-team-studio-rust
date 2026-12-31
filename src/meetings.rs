@@ -172,6 +172,14 @@ fn minutes(id: i64, team_ids: &[i64]) {
     db::ex("UPDATE meetings SET status='done', minutes=? WHERE id=?", (text, id));
 }
 
+/// At startup: a meeting cut off by closing the Studio has ended; what was said stays.
+pub fn recover() {
+    for m in q("SELECT id FROM meetings WHERE status IN ('running','stopping')", []) {
+        say(m.id(), "app", "The Studio was closed during this meeting, so it ended here without minutes.");
+        db::ex("UPDATE meetings SET status='done' WHERE id=?", [m.id()]);
+    }
+}
+
 pub fn stop(id: i64) {
     db::ex("UPDATE meetings SET status='stopping' WHERE id=? AND status='running'", [id]);
 }

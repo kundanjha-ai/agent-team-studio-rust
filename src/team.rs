@@ -12,6 +12,18 @@ pub struct Agent {
     pub file: PathBuf,
 }
 
+/// A header value without the quotes around it: "it\'s" or 'it''s' -> it's.
+fn unquoted(v: &str) -> String {
+    let inner = |q: char| v.strip_prefix(q).and_then(|x| x.strip_suffix(q));
+    if let Some(x) = inner('"') {
+        re(r#"\\(["\\/])"#).replace_all(x, "$1").into_owned()
+    } else if let Some(x) = inner('\'') {
+        x.replace("''", "'")
+    } else {
+        v.into()
+    }
+}
+
 /// The header lines (key: value, lists joined with ", ") and the text below them.
 pub fn frontmatter(path: &Path) -> (HashMap<String, String>, String) {
     let text = text_of(path);
@@ -24,10 +36,18 @@ pub fn frontmatter(path: &Path) -> (HashMap<String, String>, String) {
             if !v.is_empty() {
                 v.push_str(", ");
             }
-            v.push_str(x.trim());
+            v.push_str(&unquoted(x.trim()));
         } else if let Some((k, v)) = line.split_once(':').filter(|_| !line.starts_with([' ', '\t'])) {
             key = k.trim().to_string();
-            fm.insert(key.clone(), v.trim().trim_matches(['[', ']']).to_string());
+            let v = v.trim();
+            let v = if v.starts_with('[') {
+                re(r#""([^"]*)"|'([^']*)'"#).replace_all(v.trim_matches(['[', ']']), "$1$2").into_owned() // ["Read", "Edit"]
+            } else if v.starts_with(['"', '\'']) {
+                unquoted(v)
+            } else {
+                v.trim_matches(['[', ']']).into()
+            };
+            fm.insert(key.clone(), v);
         }
     }
     (fm, body.to_string())
@@ -131,6 +151,35 @@ pub fn copy_agent(path: &str, from: &str, name: &str) -> Res<()> {
         return Err(format!("{name} already exists"));
     }
     write(to, re(r"(?m)^name:.*$").replace(&read(&a.file)?, format!("name: {name}")).as_bytes())
+}
+
+#[test]
+fn quoted_headers() {
+    let f = crate::db::DATA_DIR.join("t-quotes/SKILL.md");
+    let head = r#"---
+name: "dev"
+description: "Says \"hi\": it's [short]"
+note: 'it''s'
+tools: ["Read", 'Bash(git a, b)', Edit]
+skills:
+  - "one"
+  - 'two'
+model: sonnet
+odd: "
+---
+body"#;
+    write(&f, head).unwrap();
+    let (fm, body) = frontmatter(&f);
+    let want = [
+        ("name", "dev"),
+        ("description", "Says \"hi\": it's [short]"),
+        ("note", "it's"),
+        ("tools", "Read, Bash(git a, b), Edit"),
+        ("skills", "one, two"),
+        ("model", "sonnet"),
+        ("odd", "\""),
+    ];
+    assert!(want.iter().all(|(k, v)| fm[*k] == *v) && body == "\nbody", "{fm:?}");
 }
 
 #[test]
