@@ -84,9 +84,11 @@ pub fn save(n: &New) -> Res<i64> {
     let o = json!({"approve": approve, "model": n.model, "limit": n.limit, "wait": n.wait}).to_string();
     let (title, goal) = (n.title.trim(), n.goal.trim());
     if n.id != 0 {
+        // new days or a new time count from now: one that already passed does not fire at once
         ex(
-            "UPDATE schedules SET team_id=?, title=?, goal=?, kind=?, days=?, at=?, until=?, workdir=?, opts=? WHERE id=?",
-            rusqlite::params![n.team_id, title, goal, n.kind, days, n.at, n.until, n.workdir, o, n.id],
+            "UPDATE schedules SET last_run=CASE WHEN days=?5 AND at=?6 THEN last_run ELSE ?11 END, team_id=?1, title=?2, goal=?3, kind=?4, days=?5, \
+             at=?6, until=?7, workdir=?8, opts=?9 WHERE id=?10",
+            rusqlite::params![n.team_id, title, goal, n.kind, days, n.at, n.until, n.workdir, o, n.id, now()],
         );
         return Ok(n.id);
     }
@@ -95,6 +97,18 @@ pub fn save(n: &New) -> Res<i64> {
         "INSERT INTO schedules(team_id,title,goal,kind,days,at,until,workdir,paused,last_run,created,opts) VALUES(?,?,?,?,?,?,?,?,0,?,?,?)",
         rusqlite::params![n.team_id, title, goal, n.kind, days, n.at, n.until, n.workdir, now(), now(), o],
     ))
+}
+
+/// Pause a schedule, or let it go on: from its next time, without what passed meanwhile.
+pub fn set_paused(id: i64, on: bool) {
+    ex("UPDATE schedules SET paused=?1, last_run=CASE WHEN ?1 THEN last_run ELSE ?2 END WHERE id=?3", (on, now(), id));
+}
+
+pub fn pause_all(on: bool) {
+    if !on {
+        ex("UPDATE schedules SET last_run=?", [now()]);
+    }
+    db::set_setting(PAUSE_ALL, if on { "1" } else { "0" });
 }
 
 pub fn local(ts: f64) -> DateTime<Local> {
@@ -241,10 +255,17 @@ pub fn run(s: &Row, why: &str) -> String {
 
 /// End the current run: pause the team if this schedule started it, or stop the test run.
 pub fn stop(s: &Row, why: &str) {
+    let Some(s) = &get(s.id()) else { return }; // as it is now: another one's stop may just have changed it
+    // another schedule still needs the team: that one pauses it at its own stop time
+    let other =
+        db::one("SELECT id FROM schedules WHERE team_id=? AND id!=? AND kind='task' AND stop_at>0 ORDER BY stop_at DESC LIMIT 1", [s.i("team_id"), s.id()]);
     ex("UPDATE schedules SET stop_at=0, started=0, wait_until=0 WHERE id=?", [s.id()]);
     let msg = if s.s("kind") == "tests" {
         team_tests::stop(s.i("team_id"));
         "tests stopped."
+    } else if let Some(o) = other.filter(|_| s.on("started")) {
+        ex("UPDATE schedules SET started=1 WHERE id=?", [o.id()]);
+        "another schedule still uses the team, so it keeps running until that one stops."
     } else if s.on("started") {
         work::set_running(s.i("team_id"), false);
         "team paused. Work already running finishes its current step."

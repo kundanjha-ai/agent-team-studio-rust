@@ -150,19 +150,24 @@ fn cargo(args: &[&str]) -> Res<()> {
     if d.code == 0 { Ok(()) } else { Err(tail(&format!("{}{}", d.out, d.err), 1500).into()) }
 }
 
+/// Renames the program out of the way of a new build. The name from an earlier change can still be taken: the Studio that
+/// runs now has it until you restart, so it takes the first free one.
+fn move_aside(exe: &Path) -> Res<PathBuf> {
+    let names = (1..100).map(|n| exe.with_extension(if n == 1 { "old".to_string() } else { format!("old{n}") }));
+    let old = names.into_iter().find(|p| !p.exists() || std::fs::remove_file(p).is_ok()).ok_or("Too many old programs in target/release.")?;
+    std::fs::rename(exe, &old).map_err(|e| e.to_string())?;
+    Ok(old)
+}
+
 /// Runs the offline tests, then builds the program you start next time. The program that runs now can't be overwritten
 /// on Windows, but it can be renamed.
 fn check() -> Res<()> {
     cargo(&["test", "--locked"])?;
-    let exe = std::env::current_exe().map(resolve).map_err(|e| e.to_string())?;
-    let ours = exe.starts_with(resolve(db::APP_DIR.join("target").join("release")));
-    let old = exe.with_extension("old");
-    if ours {
-        let _ = std::fs::remove_file(&old);
-        std::fs::rename(&exe, &old).map_err(|e| e.to_string())?;
-    }
+    // where the build puts it; the program that runs now may have been renamed by an earlier change
+    let exe = db::APP_DIR.join("target").join("release").join(format!("{}{}", env!("CARGO_PKG_NAME"), std::env::consts::EXE_SUFFIX));
+    let old = if exe.exists() { Some(move_aside(&exe)?) } else { None };
     let r = cargo(&["build", "--release", "--locked"]);
-    if ours && !exe.exists() {
+    if let Some(old) = old.filter(|_| !exe.exists()) {
         std::fs::rename(&old, &exe).map_err(|e| e.to_string())?;
     }
     r
@@ -228,6 +233,19 @@ pub fn run_bg(f: impl FnOnce() + Send + 'static) {
     spawn(f, |e| {
         let _ = guarded(|| say("app", &format!("Error: {e}")));
     });
+}
+
+#[test]
+fn a_second_change_without_a_restart() {
+    let d = std::env::temp_dir().join(format!("ats-aside-{}", std::process::id()));
+    let exe = d.join("studio.exe");
+    write(&exe, "first").unwrap();
+    assert!(move_aside(&exe).unwrap().ends_with("studio.old"));
+    write(&exe, "second").unwrap();
+    std::fs::remove_file(d.join("studio.old")).unwrap();
+    write(d.join("studio.old/in use"), "").unwrap(); // can't be removed, like a running program on Windows
+    assert!(move_aside(&exe).unwrap().ends_with("studio.old2") && !exe.exists() && text_of(d.join("studio.old2")) == "second");
+    std::fs::remove_dir_all(&d).unwrap();
 }
 
 #[test]

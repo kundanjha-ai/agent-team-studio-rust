@@ -521,10 +521,10 @@ pub fn labelled(team_id: i64, agent: &str) -> String {
     if n != agent { format!("{n} ({agent})") } else { n }
 }
 
-/// A name or role as typed ('asha', '@Asha', 'fw-developer') -> the agent's role name.
+/// A name or role as typed ('asha', '@Asha', 'fw-developer', 'Asha (fw-developer)') -> the agent's role name.
 pub fn resolve_name(team_id: i64, name: &str) -> Option<String> {
     let name = name.trim().trim_start_matches('@').to_lowercase();
-    nicks(team_id).into_iter().find(|(a, n)| name == n.to_lowercase() || name == a.to_lowercase()).map(|(a, _)| a)
+    nicks(team_id).into_iter().find(|(a, n)| [n.clone(), a.clone(), format!("{n} ({a})")].iter().any(|x| name == x.to_lowercase())).map(|(a, _)| a)
 }
 
 /// resolve_name, or the name as it was written.

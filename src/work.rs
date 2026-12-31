@@ -323,19 +323,41 @@ pub fn decide_plan(id: i64, choice: &str, note: &str) -> Res<String> {
             }
             db::log(&format!("You asked for changes to the plan: {note}"), id);
             let mut old = got;
-            if let Some(m) = old.as_object_mut() {
-                m.retain(|k, _| !k.starts_with('_'));
-            }
-            let extra = format!("\n\nThe user asked for changes to your previous plan:\n{note}\n\nYour previous plan:\n{}", head(&old.to_string(), 6000));
-            plan_now(id, &extra, rnd);
+            (old["_note"], old["_round"]) = (json!(note), json!(rnd));
+            set_task(id, &[("lead_plan", &old.to_string())]);
+            plan_now(id);
             Ok("Sent back to the lead. The new plan will appear here.".into())
         }
     }
 }
 
-/// The earlier tasks this one waits for: indexes into the list made so far.
+fn needs(it: &Value) -> impl Iterator<Item = usize> {
+    it["depends_on"].as_array().into_iter().flatten().filter_map(|i| i.as_u64().map(|i| i as usize))
+}
+
+/// The order to make planned tasks in: what a task waits for comes before it, also when the lead listed it later. So no
+/// task is ever there without what it waits for. In a circle the first one starts.
+fn order(items: &[Value]) -> Vec<usize> {
+    let mut out: Vec<usize> = vec![];
+    while let Some(first) = (0..items.len()).find(|i| !out.contains(i)) {
+        let free = |i: &usize| !out.contains(i) && needs(&items[*i]).all(|d| d == *i || d >= items.len() || out.contains(&d));
+        out.push((0..items.len()).find(free).unwrap_or(first));
+    }
+    out
+}
+
+/// The tasks this one waits for, of those made so far (0 = not made yet).
 fn wait_for(it: &Value, ids: &[i64]) -> Vec<i64> {
-    it["depends_on"].as_array().into_iter().flatten().filter_map(|i| i.as_u64().and_then(|i| ids.get(i as usize)).copied()).collect()
+    needs(it).filter_map(|i| ids.get(i).copied()).filter(|i| *i != 0).collect()
+}
+
+#[test]
+fn planned_order() {
+    let o = |v: Value| order(v.as_array().unwrap());
+    let t = |on: Value| json!({"depends_on": on});
+    assert_eq!(o(json!([t(json!([])), t(json!([0])), {}])), [0, 1, 2]);
+    assert_eq!(o(json!([t(json!([2])), t(json!([0])), {}])), [2, 0, 1], "listed before what it waits for");
+    assert_eq!(o(json!([t(json!([1])), t(json!([0])), t(json!([2, 9]))])), [2, 0, 1], "a circle, itself and nothing");
 }
 
 /// Makes the tasks of a plan (and the 'add a teammate?' questions). Returns the ids of the new top-level tasks.
@@ -394,7 +416,7 @@ fn apply_plan(team_id: i64, got: &Value, origin: &str, parent: i64, workdir: &st
     let empty = vec![];
     let items = got["tasks"].as_array().unwrap_or(&empty);
     let subs_of = |it: &Value| it["subtasks"].as_array().cloned().unwrap_or_default();
-    if parent != 0 && kind != "project" && items.len() == 1 && subs_of(&items[0]).is_empty() {
+    if parent != 0 && kind != "project" && items.len() == 1 && subs_of(&items[0]).is_empty() && owner_of(&items[0]) != "you" {
         // one teammate can do it: assign the task itself
         let (it, owner) = (&items[0], owner_of(&items[0]));
         let (more, mut desc) = (text(&it["description"]), get_task(parent).s("description").to_string());
@@ -409,12 +431,15 @@ fn apply_plan(team_id: i64, got: &Value, origin: &str, parent: i64, workdir: &st
         );
         if let Some(h) = hires.get(&owner) {
             depend(parent, *h);
+        } else if !owner.is_empty() && owner != "lead" && !names.contains(&owner) {
+            set_task(parent, &[("status", "needs_you"), ("reason", &format!("No agent called '{owner}' in this team: pick an owner."))]);
         }
         db::log(&format!("Lead assigned this to {}.", db::display(team_id, &owner)), parent);
         return vec![parent];
     }
-    let mut ids: Vec<i64> = vec![];
-    for it in items {
+    let mut ids = vec![0; items.len()];
+    for i in order(items) {
+        let it = &items[i];
         let deps = wait_for(it, &ids);
         let subs = subs_of(it);
         let id = if subs.is_empty() {
@@ -437,15 +462,15 @@ fn apply_plan(team_id: i64, got: &Value, origin: &str, parent: i64, workdir: &st
                     ..Default::default()
                 },
             );
-            let mut sids = vec![];
-            for si in &subs {
-                let d = [wait_for(si, &sids), deps.clone()].concat();
-                sids.push(add(si, &d, id));
+            let mut sids = vec![0; subs.len()];
+            for j in order(&subs) {
+                let d = [wait_for(&subs[j], &sids), deps.clone()].concat();
+                sids[j] = add(&subs[j], &d, id);
             }
             sids.iter().for_each(|s| depend(id, *s));
             id
         };
-        ids.push(id);
+        ids[i] = id;
     }
     if parent != 0 {
         // the project/task itself waits for its tasks, then the lead checks it all together
@@ -476,15 +501,28 @@ pub fn start_planning(team_id: i64, t: NewTask) -> i64 {
     let origin = if t.origin.is_empty() { "added by you" } else { t.origin };
     let id = db::add_task(team_id, NewTask { owner: "lead", origin, ..t });
     if get_team(team_id).on("running") {
-        plan_now(id, "", 0);
+        plan_now(id);
     } else {
         set_task(id, &[("status", "todo"), ("reason", PLAN_WAIT)]);
     }
     id
 }
 
-fn plan_now(id: i64, extra: &str, round: i64) {
+/// Your note on the last plan and your answers to the lead's questions are read from the database, so they also count
+/// when planning was cut off and starts again.
+fn plan_now(id: i64) {
     let t = get_task(id);
+    let mut old = t.json("lead_plan");
+    let (note, round) = (text(&old["_note"]), old["_round"].as_i64().unwrap_or(0));
+    if let Some(m) = old.as_object_mut() {
+        m.retain(|k, _| !k.starts_with('_'));
+    }
+    let (extra, round) = if note.is_empty() {
+        (String::new(), 0)
+    } else {
+        let old = old.to_string();
+        (format!("\n\nThe user asked for changes to your previous plan:\n{note}\n\nYour previous plan:\n{}", head(&old, 6000)), round)
+    };
     // 'running' while the lead plans, so the scheduler doesn't start it; the reason stays, so a crash can't skip the plan
     set_task(id, &[("status", "running"), ("reason", PLAN_WAIT)]);
     let goal = format!("{}{}{extra}", format!("{}\n\n{}", t.s("title"), t.s("description")).trim(), answers(id));
@@ -545,7 +583,9 @@ pub fn parse_json(s: &str) -> Option<Value> {
 
 // ---------- scheduler ----------
 
-const WAITING: &str = "NOT EXISTS(SELECT 1 FROM deps d JOIN tasks x ON x.id=d.depends_on WHERE d.task_id=t.id AND x.status NOT IN ('done','approved'))";
+// (a task done in the same run as this one is nothing to wait for)
+const WAITING: &str = "NOT EXISTS(SELECT 1 FROM deps d JOIN tasks x ON x.id=d.depends_on WHERE d.task_id=t.id AND x.merged!=t.id AND x.status \
+    NOT IN ('done','approved'))";
 const ORDER: &str = "ORDER BY CASE t.priority WHEN 'highest' THEN 0 WHEN 'high' THEN 1 WHEN 'low' THEN 3 WHEN 'lowest' THEN 4 ELSE 2 END, \
     CASE WHEN t.due='' THEN 1 ELSE 0 END, t.due, t.id";
 
@@ -645,7 +685,7 @@ pub fn tick() {
          ('done','approved','cancelled'))",
         [PLAN_WAIT],
     ) {
-        plan_now(t.id(), "", 0); // added while the team was paused, or you answered the lead's questions
+        plan_now(t.id()); // added while the team was paused, or you answered the lead's questions
     }
     claim_unassigned();
     auto::sweep(); // teams with auto-approval: their lead decides "needs you" items
@@ -1340,6 +1380,13 @@ pub fn request_team(id: i64, name: &str, what: &str) -> Res<()> {
         .ok_or_else(|| format!("Asked team '{name}', which isn't another team in this group: {}", head(what, 300)))?;
     let origin = format!("request from team '{}', task #{id}", src.s("name"));
     let ids = plan(dst.id(), Goal { text: what, origin: &origin, ..Default::default() });
+    if gone(id) {
+        // you cancelled, paused or restarted it while the other lead was planning: nobody waits for those tasks
+        for t in q("SELECT id FROM tasks WHERE team_id=? AND origin=? AND status NOT IN ('done','approved','cancelled')", (dst.id(), &origin)) {
+            cancel(t.id());
+        }
+        return Ok(());
+    }
     ids.iter().for_each(|i| depend(id, *i));
     let notes = format!("{}\n[lead] Team '{}' did tasks {ids:?} for you; continue.", t.s("review_notes"), dst.s("name"));
     set_task(id, &[("status", "todo"), ("review_notes", &notes)]);
@@ -1637,14 +1684,14 @@ pub fn remove_teammate(team_id: i64, name: &str) -> Res<PathBuf> {
     let dest = Path::new(team.s("path")).join(REMOVED).join("agents").join(format!("{}-{}", stamp("%Y%m%d-%H%M%S"), name_of(&a.file)));
     std::fs::create_dir_all(dest.parent().unwrap_or(&dest)).map_err(|e| e.to_string())?;
     std::fs::rename(&a.file, &dest).map_err(|e| e.to_string())?;
-    for t in q("SELECT id FROM tasks WHERE team_id=? AND owner=? AND status IN ('running','review')", (team_id, name)) {
-        engine::stop(&t.id().to_string());
-    }
+    let working = q("SELECT * FROM tasks WHERE team_id=? AND owner=? AND status IN ('running','review')", (team_id, name));
+    lock(&RESTARTED).extend(working.iter().map(Row::id)); // the stopped run ends without saving a result
     db::ex(
         "UPDATE tasks SET owner='', status=CASE WHEN status IN ('running','review') THEN 'todo' ELSE status END \
          WHERE team_id=? AND owner=? AND status NOT IN ('done','approved','cancelled')",
         (team_id, name),
     );
+    working.iter().for_each(stop_runs);
     for c in q("SELECT * FROM chats WHERE team_id=?", [team_id]) {
         let mut members = c.list("members");
         if c.s("kind") == "direct" && c.s("name") == name {

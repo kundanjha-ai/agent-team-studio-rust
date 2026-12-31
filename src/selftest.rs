@@ -110,6 +110,9 @@ fn script(r: &Run, out: &mut Out) -> String {
                 {"title": "implement OTA", "done_when": "works", "depends_on": [0], "subtasks": [
                     {"title": "download part", "owner": "dev", "done_when": "d", "depends_on": []}, {"title": "flash part", "owner": "dev-2", "done_when": "f", "depends_on": []}]}]}));
     }
+    if first.contains("asks the other team") {
+        return "REQUEST_TEAM: qa: HOLD-ME build it".into();
+    }
     if has("Plan only") && has("needs a helper") {
         return block(
             json!({"hire": [{"name": "dev-3", "copy_of": "dev", "why": "more hands"}], "tasks": [{"title": "x", "owner": "dev-3", "done_when": "x"}]}),
@@ -806,6 +809,24 @@ fn groups_and_meetings(fw: i64) -> i64 {
     let y = add(fw, "need QA for 1.8", "dev");
     drain();
     assert!(finished(y) && db::one("SELECT origin FROM tasks WHERE team_id=?", [qa]).unwrap().s("origin").contains("request from team 'fw'"));
+    // cancelled or paused while the other team's lead was planning: it stays so, and that team gets no work
+    for pause in [false, true] {
+        HOLD.store(true, SeqCst);
+        let y = add(fw, "asks the other team", "dev");
+        work::tick();
+        until("the other lead", || engine::busy(&format!("plan-{qa}-0")));
+        if pause {
+            work::pause(y).map(drop).unwrap()
+        } else {
+            work::cancel(y)
+        }
+        HOLD.store(false, SeqCst);
+        until("the run to end", || lock(&work::RUNNING).is_empty());
+        let made = db::q("SELECT * FROM tasks WHERE team_id=? AND origin LIKE ?", (qa, format!("%task #{y}")));
+        assert!(!made.is_empty() && made.iter().all(|t| t.s("status") == "cancelled"), "{made:?}");
+        assert!(if pause { work::is_paused(&db::get_task(y)) } else { status(y) == "cancelled" }, "{:?}", db::get_task(y));
+        work::cancel(y);
+    }
     db::ex("UPDATE groups SET budget_tokens=10 WHERE id=?", [g]);
     assert!(work::over_budget(&db::get_team(qa)).starts_with("group"));
     db::ex("UPDATE groups SET budget_tokens=0 WHERE id=?", [g]);
@@ -900,6 +921,18 @@ fn chat(fw: i64) {
     work::cancel(bot.id());
     let kept = work::remove_teammate(fw, "dev-3").unwrap();
     assert!(kept.exists() && work::remove_teammate(fw, "lead").is_err(), "a removed teammate's file is kept; the lead stays");
+    // removed while working: the task is free again, without the stopped run's result
+    act(json!({"do": "add_teammate", "team": "fw", "name": "dev-4", "copy_of": "dev"}));
+    HOLD.store(true, SeqCst);
+    let w = add(fw, "HOLD-ME for dev-4", "dev-4");
+    work::tick();
+    until("dev-4", || engine::busy(&w.to_string()));
+    work::remove_teammate(fw, "dev-4").unwrap();
+    HOLD.store(false, SeqCst);
+    until("the run to end", || lock(&work::RUNNING).is_empty());
+    let x = db::get_task(w);
+    assert!(x.s("status") == "todo" && x.s("owner").is_empty() && x.s("output").is_empty(), "{x:?}");
+    work::cancel(w);
     // what gives rights waits for a click, and does what the click showed
     let p = add(fw, "wants make", "writer");
     let ask = |rule: &str| db::set_task(p, &[("status", "needs_you"), ("reason", "Asked"), ("pending_allow", &json!([rule]).to_string())]);
@@ -987,6 +1020,42 @@ fn planning(fw: i64) {
         assert_eq!(db::get_task(v).s("reason"), work::PLAN_WAIT, "moving it never skips your OK");
         work::cancel(v);
     }
+    // the lead may write an owner the way it sees them; one who isn't there is for you to choose
+    let one = |owner: &str| {
+        say(Some(&block(json!({"tasks": [{"title": "x", "owner": owner, "done_when": "x"}]}))));
+        let id = start("one owner", "task");
+        say(None);
+        reply(id, "OK");
+        db::get_task(id)
+    };
+    let (known, nobody, me) = (one("Asha (dev)"), one("Zed"), one("you"));
+    assert!(known.s("owner") == "dev" && known.s("status") == "todo", "{known:?}");
+    assert!(nobody.s("status") == "needs_you" && nobody.s("reason").contains("No agent called 'Zed'"), "{nobody:?}");
+    assert!(me.s("owner") == "lead" && kids(me.id())[0].s("status") == "needs_you", "your part is a task of its own: {me:?}");
+    // a task listed before the one it waits for still waits for it
+    say(Some(&block(json!({"tasks": [{"title": "flash it", "owner": "dev", "depends_on": [1]}, {"title": "build it", "owner": "dev", "depends_on": []}]}))));
+    let late = start("two in the wrong order", "task");
+    say(None);
+    reply(late, "OK");
+    let k = |t: &str| kids(late).into_iter().find(|k| k.s("title") == t).unwrap().id();
+    assert_eq!(db::num("SELECT COUNT(*) FROM deps WHERE task_id=? AND depends_on=?", [k("flash it"), k("build it")]), 1);
+    // your note on a plan is still there when the AI's limit cut the new plan off
+    let l = start("OTA limit", "project");
+    fail(Some("Claude usage limit reached"));
+    work::decide_plan(l, "change", "keep my note").unwrap();
+    quiet();
+    fail(None);
+    assert!(db::get_task(l).s("reason").contains("while planning"), "{:?}", db::get_task(l));
+    db::ex("DELETE FROM settings WHERE k LIKE 'ai_limited:%'", []);
+    work::move_to(l, "todo").unwrap();
+    for t in [known.id(), nobody.id(), me.id(), late] {
+        work::cancel(t);
+    }
+    work::tick();
+    quiet();
+    assert!(work::plan_waits(&db::get_task(l)) && lock(&CALLS).last().unwrap().0.contains("keep my note"));
+    assert_eq!(db::get_task(l).json("lead_plan")["_round"], 1);
+    work::cancel(l);
     // a request for a teammate is no finished work either
     let h = start("needs a helper", "task");
     reply(h, "OK");
@@ -1210,6 +1279,44 @@ fn tests_and_schedules(fw: i64) {
     schedules::sweep(s().f("stop_at") + 1.0);
     assert!(!db::get_team(fw).on("running") && s().f("stop_at") == 0.0, "the schedule started the team, so it pauses it");
     work::cancel(r);
+    // two schedules in one team: the first to stop leaves the team to the other, which pauses it
+    let id2 = schedules::save(&schedules::New { title: "Second".into(), goal: "vague thing".into(), ..new.clone() }).unwrap();
+    let s2 = || schedules::get(id2).unwrap();
+    schedules::run(&s(), "Run now");
+    schedules::run(&s2(), "Run now");
+    quiet();
+    schedules::stop(&s(), "Stop now");
+    assert!(db::get_team(fw).on("running") && s2().on("started") && !s().on("started"));
+    schedules::stop(&s2(), "Stop now");
+    assert!(!db::get_team(fw).on("running"));
+    for t in db::q("SELECT id FROM tasks WHERE origin LIKE 'schedule #%'", []) {
+        work::cancel(t.id());
+    }
+    // a time that passed while it was paused, or before you changed it, does not fire at once
+    let hour_ago = stamp_at(now() - 3600.0, "%H:%M");
+    let late = || {
+        db::ex("UPDATE schedules SET at=?, last_run=? WHERE id=?", (&hour_ago, now() - 3.0 * 86400.0, id));
+        assert!(schedules::due(&s(), now()).is_some(), "missed while the Studio was closed: runs once");
+    };
+    late();
+    schedules::set_paused(id, true);
+    assert!(schedules::due(&s(), now()).is_some());
+    schedules::set_paused(id, false);
+    assert!(schedules::due(&s(), now()).is_none());
+    late();
+    schedules::pause_all(true);
+    schedules::pause_all(false);
+    assert!(schedules::due(&s(), now()).is_none());
+    late();
+    let until = stamp_at(now() + 7200.0, "%H:%M");
+    let edit =
+        |title: &str, at: &str| schedules::save(&schedules::New { id, title: title.into(), at: at.into(), until: until.clone(), ..new.clone() }).unwrap();
+    edit("New title", &hour_ago);
+    assert!(schedules::due(&s(), now()).is_some(), "only a new time starts over");
+    edit("New title", &stamp_at(now() - 7200.0, "%H:%M"));
+    assert!(schedules::due(&s(), now()).is_none());
+    schedules::delete(&s());
+    schedules::delete(&s2());
     db::ex("UPDATE teams SET running=1 WHERE id=?", [fw]);
 }
 
@@ -1235,6 +1342,21 @@ fn several_together() {
     say(None);
     assert!([t1, t2, t3, pre].iter().all(|i| status(*i) == "approved") && status(other) == "todo", "a paused team runs only what you chose");
     assert!(db::get_task(t1).s("output").starts_with("intro") && db::get_task(t2).s("output") == "added it");
+    // the first of a group waited for another one in it: they run together, so there is nothing to wait for
+    let (a, b) = (new("part a", &[]), new("part b", &[]));
+    db::depend(a, b);
+    together::start(tid, &[a, b], &json!({"groups": [{"tasks": [a, b], "owner": "coder", "why": "same file"}]}));
+    assert!(db::get_task(b).s("merged") == a.to_string() && work::ready_tasks().iter().any(|t| t.id() == a));
+    // saving a task keeps the links its window doesn't show: to finished tasks and to other teams
+    let (open1, open2, far) = (new("open 1", &[]), new("open 2", &[]), add(1, "far", "dev"));
+    let x = new("linked", &[t1, open1, far]);
+    let post = |waits: &str| web::dispatch(true, &format!("/do/task/save/{x}"), "", false, format!("title=linked&owner=coder&waits={waits}").as_bytes()).code;
+    assert_eq!(post(&open2.to_string()), 200);
+    let on: Vec<i64> = db::q("SELECT depends_on FROM deps WHERE task_id=? ORDER BY 1", [x]).iter().map(|d| d.i("depends_on")).collect();
+    let mut want = vec![t1, open2, far];
+    want.sort();
+    assert_eq!(on, want);
+    work::cancel(far);
     work::remove_team(tid);
 }
 

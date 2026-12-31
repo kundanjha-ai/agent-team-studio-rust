@@ -426,16 +426,17 @@ fn prios(value: &str) -> W {
     select("priority", "Priority", &same(db::PRIORITIES), if value.is_empty() { "medium" } else { value })
 }
 
+/// The tasks that task `id` can be set to wait for.
+fn waitable(tid: i64, id: i64) -> Vec<Row> {
+    db::q("SELECT id, title FROM tasks WHERE team_id=? AND status NOT IN ('cancelled','done','approved') AND id!=? ORDER BY id DESC LIMIT 100", [tid, id])
+}
+
 fn task_dlg(tid: i64, x: Option<Row>) -> Res<Reply> {
     let t = there("teams", tid)?;
     let id = x.as_ref().map_or(0, Row::id);
     let new = x.is_none();
     let x = x.unwrap_or_default();
-    let others: Vec<(String, String)> =
-        db::q("SELECT id, title FROM tasks WHERE team_id=? AND status NOT IN ('cancelled','done','approved') AND id!=? ORDER BY id DESC LIMIT 100", [tid, id])
-            .iter()
-            .map(|o| (o.id().to_string(), format!("#{} {}", o.id(), head(o.s("title"), 50))))
-            .collect();
+    let others: Vec<(String, String)> = waitable(tid, id).iter().map(|o| (o.id().to_string(), format!("#{} {}", o.id(), head(o.s("title"), 50)))).collect();
     let deps: Vec<String> = db::q("SELECT depends_on FROM deps WHERE task_id=?", [id]).iter().map(|d| d.i("depends_on").to_string()).collect();
     let mut who = vec![];
     if new {
@@ -613,7 +614,8 @@ pub fn act(p: &[&str], r: &Form) -> Res<Do> {
             Ok(d.go(format!("/task/{id}")))
         }
         ["save", id] => {
-            let id = there("tasks", super::id(id))?.id();
+            let x = there("tasks", super::id(id))?;
+            let id = x.id();
             if r.s("title").is_empty() {
                 return Err("Write a title first.".into());
             }
@@ -636,7 +638,10 @@ pub fn act(p: &[&str], r: &Form) -> Res<Do> {
                     ("done_when", r.s("done_when")),
                 ],
             );
-            db::ex("DELETE FROM deps WHERE task_id=?", [id]);
+            // only what the window offered: links to finished tasks and to other teams' tasks stay
+            for o in waitable(x.i("team_id"), id) {
+                db::ex("DELETE FROM deps WHERE task_id=? AND depends_on=?", [id, o.id()]);
+            }
             r.all("waits").iter().filter_map(|x| x.parse().ok()).filter(|x| *x != id).for_each(|x| db::depend(id, x));
             Ok(d.close().ok("Saved"))
         }

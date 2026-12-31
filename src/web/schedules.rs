@@ -467,7 +467,7 @@ pub fn act(p: &[&str], r: &Form) -> Res<Do> {
     match p {
         ["days", v] => Ok(d.set("day", v)),
         ["pauseall"] => {
-            db::set_setting(schedules::PAUSE_ALL, if r.on("value") { "1" } else { "0" });
+            schedules::pause_all(r.on("value"));
             Ok(d)
         }
         ["save", id] => {
@@ -500,7 +500,7 @@ pub fn act(p: &[&str], r: &Form) -> Res<Do> {
                     Ok(d)
                 }
                 "on" => {
-                    db::ex("UPDATE schedules SET paused=? WHERE id=?", (!r.on("value"), s.id()));
+                    schedules::set_paused(s.id(), !r.on("value"));
                     Ok(d)
                 }
                 "delete" => {
