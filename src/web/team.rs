@@ -95,9 +95,9 @@ pub fn lessons_list(rows: &[Row], show_req: bool) -> Html {
 pub fn run_review(x: &Row) -> Html {
     let rv = x.s("run_review");
     let title = |b: Html| h!(r#"<div class="row">{}<span class="b sp">Run review</span>{}</div>"#, icon("rate_review", 20, "var(--ink2)"), b);
-    let inner = if rv.is_empty() {
+    let inner = if rv.is_empty() || rv == lessons::FAILED {
         h!(
-            "{}{}",
+            "{}{}{}",
             title(
                 btn("Review this run", "auto_awesome")
                     .cls("outline small")
@@ -105,6 +105,9 @@ pub fn run_review(x: &Row) -> Html {
                     .tip("One small call with the cheapest model")
                     .into_html()
             ),
+            when(rv == lessons::FAILED, || h!(
+                r#"<div class="warn t13">The last review failed. The activity log says why. It is not tried again by itself.</div>"#
+            )),
             small(
                 "How did this run go? A short review finds what went wrong or was slow and suggests rules for the team. Nothing changes until you press Apply on a lesson."
             )

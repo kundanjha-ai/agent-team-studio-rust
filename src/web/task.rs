@@ -9,7 +9,15 @@ fn caption(t: &str) -> Html {
 
 fn header(x: &Row) -> Html {
     let (id, tid, st) = (x.id(), x.i("team_id"), x.s("status"));
-    let name = |k: &str| if k == "hire" { "Request".to_string() } else { k[..1].to_uppercase() + &k[1..] };
+    let name = |k: &str| {
+        if k == "hire" {
+            "Request".to_string()
+        } else if k == "ask" {
+            "Question".into()
+        } else {
+            k[..1].to_uppercase() + &k[1..]
+        }
+    };
     let label = COLS.iter().find(|(k, _)| *k == st).map_or("Cancelled", |(_, l)| l);
     let paused = work::is_paused(x);
     let (pi, pc) = prio(x.s("priority"));
@@ -37,11 +45,11 @@ fn header(x: &Row) -> Html {
             when(st == "done" && x.s("owner") == crate::solo::WHO, || btn("Approve", "check").post(format!("/do/task/ok/{id}")).into_html()),
             btn("Edit", "edit").flat().dlg(format!("/dlg/task/edit/{id}"))
         ),
-        menu(
+        when(moves(x).next().is_some(), || menu(
             "move",
             btn("Move", "swap_horiz").flat(),
-            each(COLS.iter().filter(|(k, _)| *k != st && *k != "stopped"), |(k, l)| item(l, "").post(format!("/do/task/status/{id}/{k}")).into_html())
-        ),
+            each(moves(x), |(k, l)| item(l, "").post(format!("/do/task/status/{id}/{k}")).into_html())
+        )),
         if paused {
             btn("Resume", "play_arrow").post(format!("/do/task/resume/{id}")).into_html()
         } else {
@@ -298,7 +306,7 @@ fn details(x: &Row) -> Html {
         h!(
             "{}{}{}{}",
             row("folder", "Source", h!(r#"<span class="mono t12">{}</span>"#, or(x.s("workdir"), "team folder"))),
-            each(clone::others(x, false), |s| row(
+            each(clone::others(x), |s| row(
                 "folder",
                 &format!("Source {}", s.n),
                 h!(r#"<span class="t12 any"><span class="mono">{}</span><br>{}{}</span>"#, s.path, s.about, if s.ro { " · read only here" } else { "" })
@@ -420,7 +428,7 @@ pub fn page(id: i64) -> Res<Reply> {
             pics(&tid.to_string()),
             when(!alone, || select("owner", "Send to", &names, owner).into_html()),
             btn("Send and retry", "send").cls("grow").post(format!("/do/task/reply/{id}")),
-            btn("Mark done", "check").flat().post(format!("/do/task/status/{id}/done")),
+            when(x.s("kind") != "hire", || btn("Mark done", "check").flat().post(format!("/do/task/status/{id}/done")).into_html()),
             when(!alone, || {
                 btn("Save as test", "fact_check")
                     .cls("flat small dim")

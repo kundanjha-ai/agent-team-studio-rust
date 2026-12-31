@@ -21,14 +21,15 @@ pub const LEVELS: [(i64, &str); 3] = [
     (HARD, "Hard auto-approve: never ask me, decide everything"),
 ];
 /// A blocklist, not a sandbox. Claude Code's own deny rules and hooks still apply on top of this.
-const NEVER: &str = r"(?i)rm\s+-\w*[rf]|rmdir\s+/s|\bdel\s+/[sqf]|Remove-Item[^)]*-Recurse|\bformat\b|mkfs|git\s+push|--force|reset\s+--hard|clean\s+-\w*f|curl[^)]*\|\s*\w*sh|\bsudo\b|shutdown|\breg\s+(add|delete)|\.env\b|credential|password|secret|token|api[_-]?key|\bchmod\b|\bchown\b";
-const SKIP: [&str; 8] = [
+const NEVER: &str = r"(?is)rm\s+-\w*[rf]|rmdir\s+/s|\bdel\s+/[sqf]|Remove-Item[^)]*-Recurse|\bformat\b|mkfs|\bgit\b.*\bpush\b|--force|reset\b.*--hard|clean\s+-\w*f|curl[^)]*\|\s*\w*sh|\bsudo\b|shutdown|\breg\s+(add|delete)|\.env\b|credential|password|secret|token|api[_-]?key|\bchmod\b|\bchown\b";
+const SKIP: [&str; 9] = [
     "Agent stopped with an error",
     "App error",
     "Planning failed",
     "Claude Code doesn't trust",
     work::HW_ASK,   // only you can see the bench
     work::GONE_ASK, // you cancelled it
+    work::COPY_ASK, // only you can see what is wrong with the folder
     work::PLAN_ASK, // the lead doesn't approve its own plan
     ai::LIMIT_ASK,
 ];
@@ -360,10 +361,18 @@ pub fn suggest(id: i64) {
 
 #[test]
 fn never_and_levels() {
-    for s in ["Bash(git push origin main)", "Bash(rm -rf build)", "Read(.env)"] {
+    for s in [
+        "Bash(git push origin main)",
+        "Bash(git -C fw push)",
+        "Bash(git --no-pager -c a=\"b;c\" push origin main)",
+        "PowerShell(& 'C:/Git/bin/git.exe' push)",
+        "Bash(git reset -q --hard)",
+        "Bash(rm -rf build)",
+        "Read(.env)",
+    ] {
         assert!(re(NEVER).is_match(s), "{s}");
     }
-    assert!(!re(NEVER).is_match("Bash(idf.py build)") && !re(NEVER).is_match("Bash(make flash)"));
+    assert!(!re(NEVER).is_match("Bash(idf.py build)") && !re(NEVER).is_match("Bash(make flash)") && !re(NEVER).is_match("Bash(git status)"));
     let row = |reason: &str, n: &str, pend: &str| {
         let mut r = Row::default();
         r.set("reason", reason);

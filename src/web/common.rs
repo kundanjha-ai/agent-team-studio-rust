@@ -15,6 +15,11 @@ pub const COLS: [(&str, &str); 7] = [
     ("approved", "Approved"),
 ];
 
+/// The columns you can move a task to yourself.
+pub fn moves(x: &Row) -> impl Iterator<Item = &'static (&'static str, &'static str)> {
+    COLS.iter().filter(|(k, _)| *k != x.s("status") && crate::work::can_move(x, k).is_ok())
+}
+
 /// A status' colour.
 pub fn color(status: &str) -> &'static str {
     match status {

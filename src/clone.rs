@@ -506,22 +506,43 @@ pub struct Source {
     pub ro: bool, // not this task's to change
 }
 
-/// The request's other sources. One you may change gets its own copy like the main folder (made now if make); a
-/// read-only one is read where it is. Two folders of the same Git project share one copy.
-pub fn others(t: &Row, make: bool) -> Vec<Source> {
+fn is_there(r: &Row) -> bool {
+    !r.s("worktree").is_empty() && Path::new(r.s("worktree")).is_dir()
+}
+
+/// An earlier source of the request in the same Git project that has its copy already: both use that one.
+fn shared(p: Part, r: &Row) -> Option<Row> {
+    let top = top_of(r.s("workdir"))?;
+    (0..p.1).filter_map(|n| part(Part(p.0, n))).find(|x| is_there(x) && top_of(x.s("workdir")).as_ref() == Some(&top))
+}
+
+/// Makes the copies task t's request still needs, before an agent starts. An error means there is no copy: then nothing
+/// may run, because it would change your folder itself.
+pub fn prepare(t: &Row) -> Res<()> {
+    let _one = lock(&WT);
+    for p in parts(root(t).id()) {
+        let Some(mut r) = part(p) else { continue };
+        if p.1 == 0 {
+            r.set("workdir", t.s("workdir"));
+        }
+        if r.s("workdir").is_empty() || r.on("ro") || is_there(&r) || shared(p, &r).is_some() {
+            continue;
+        }
+        make_copy(p, &r)?;
+    }
+    Ok(())
+}
+
+/// The request's other sources. One you may change has its own copy like the main folder (see prepare); a read-only one
+/// is read where it is. Two folders of the same Git project share one copy.
+pub fn others(t: &Row) -> Vec<Source> {
     let (rid, only) = (root(t).id(), t.i("only"));
     let mut out = vec![];
     for p in parts(rid).into_iter().skip(1) {
-        let _one = lock(&WT);
         let Some(mut r) = part(p) else { continue };
-        let (wd, top) = (r.s("workdir").to_string(), top_of(r.s("workdir")));
-        let is_there = |r: &Row| !r.s("worktree").is_empty() && Path::new(r.s("worktree")).is_dir();
-        let same = (0..p.1).filter_map(|n| part(Part(rid, n))).find(|x| is_there(x) && top.is_some() && top_of(x.s("workdir")) == top);
-        if let Some(x) = same {
+        let wd = r.s("workdir").to_string();
+        if let Some(x) = shared(p, &r) {
             r = x;
-        } else if make && !r.on("ro") && r.s("worktree").is_empty() {
-            make_copy(p, &r, &wd);
-            r = part(p).unwrap_or(r);
         }
         let ro = part(p).is_some_and(|x| x.on("ro")) || (only > 0 && only != p.1 as i64 + 1);
         let about = part(p).map_or(String::new(), |x| x.s("about").into());
@@ -581,46 +602,48 @@ fn who(folder: &str) -> &'static [&'static str] {
 }
 
 /// (folder agents use for task t, its branch). In a Git project that is the request's own copy on studio/task-<request
-/// id> (made now if make); otherwise the task's folder and ''.
-pub fn folder(t: &Row, make: bool) -> (String, String) {
-    let wd = t.s("workdir").to_string();
-    if wd.is_empty() {
+/// id> (see prepare); otherwise the task's folder and ''.
+pub fn folder(t: &Row) -> (String, String) {
+    let (wd, r) = (t.s("workdir").to_string(), root(t));
+    if wd.is_empty() || !is_there(&r) || top_of(&wd).is_none() {
         return (wd, String::new());
     }
-    let r = {
-        let _one = lock(&WT);
-        let r = root(t);
-        if r.s("worktree").is_empty() && make {
-            make_copy(r.id().into(), &r, &wd);
-        }
-        db::get_task(r.id())
-    };
-    let wt = r.s("worktree");
-    if wt.is_empty() || !Path::new(wt).is_dir() {
-        return (wd, String::new());
-    }
-    if top_of(&wd).is_none() {
-        return (wd, String::new());
-    }
-    (inside(&wd, wt), r.s("branch").into())
+    (inside(&wd, r.s("worktree")), r.s("branch").into())
 }
 
-fn make_copy(p: Part, r: &Row, wd: &str) {
-    let Some(s) = state(wd) else { return };
-    let (top, br) = (Path::new(&s.top), format!("studio/task-{}", r.id()));
-    let wt = txt(&top.with_file_name(format!("{}.studio", name_of(top))).join(r.id().to_string()));
+fn make_copy(p: Part, r: &Row) -> Res<()> {
+    let Some(s) = state(r.s("workdir")) else { return Ok(()) }; // not a Git project
+    if see(&s.top, &["rev-parse", "--verify", "-q", "HEAD"]).is_none() {
+        db::log("This Git project has no commit yet, so there is nothing to copy: the agent works in your folder itself.", r.id());
+        return Ok(());
+    }
+    let (top, old) = (Path::new(&s.top), r.s("branch"));
+    if !r.s("worktree").is_empty() {
+        git(&["-C", &s.top, "worktree", "remove", "--force", r.s("worktree")]); // its folder is gone: Git may forget it
+    }
+    // this request's own branch goes on; one left by another task, and its folder, are never taken over
+    let names = || (1..).map(|n| if n == 1 { r.id().to_string() } else { format!("{}-{n}", r.id()) });
+    let br = if !old.is_empty() && has_branch(&s.top, old) {
+        old.to_string()
+    } else {
+        names().map(|n| format!("studio/task-{n}")).find(|b| !has_branch(&s.top, b)).unwrap_or_default()
+    };
+    let dir = top.with_file_name(format!("{}.studio", name_of(top)));
+    let free = |d: &PathBuf| !d.exists() || std::fs::read_dir(d).is_ok_and(|mut f| f.next().is_none());
+    let wt = txt(&names().map(|n| dir.join(n)).find(free).unwrap_or_default());
     let (ok, out) = if has_branch(&s.top, &br) {
         git(&["-C", &s.top, "worktree", "add", &wt, &br])
     } else {
         git(&["-C", &s.top, "worktree", "add", "-b", &br, &wt, "HEAD"])
     };
     if !ok {
-        return db::log(&format!("Could not make a branch copy, so the agent works in your folder itself: {}", why(&out, "")), r.id());
+        return Err(why(&out, ""));
     }
     submodules(&wt);
     keep(p, &[("branch", &br), ("base", &s.current), ("worktree", &wt)]);
     let more = if s.changed > 0 { " (uncommitted changes there are not in the copy)." } else { "." };
     db::log(&format!("The team works on branch {br}, in its own copy: {wt}. Your folder stays as it is{more}"), r.id());
+    Ok(())
 }
 
 /// Commit what an agent changed on its request's branch, in each source it may change. Returns a line for the log.

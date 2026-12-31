@@ -4,7 +4,7 @@ use crate::{
     alts, assistant, auto, chats, clone, creator,
     db::{self, NewTask, Row},
     engine::{self, Out, Run},
-    images, meetings, scan, schedules, skills, solo, team as T, team_tests, together, trust,
+    images, lessons, meetings, scan, schedules, skills, solo, team as T, team_tests, together, trust,
     util::*,
     web, work,
 };
@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, atomic::Ordering::SeqCst},
     time::{Duration, Instant},
 };
 
@@ -20,6 +20,11 @@ use std::{
 static CALLS: Mutex<Vec<(String, String, bool, String)>> = Mutex::new(Vec::new());
 /// Set: what the next runs say, in place of the script below.
 static SAY: Mutex<Option<String>> = Mutex::new(None);
+
+/// Set: the next runs fail with this error.
+static FAIL: Mutex<Option<String>> = Mutex::new(None);
+/// While true, runs whose prompt has HOLD-ME in it keep working.
+static HOLD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn block(v: Value) -> String {
     format!("```json\n{v}\n```")
@@ -104,6 +109,11 @@ fn script(r: &Run, out: &mut Out) -> String {
             "tasks": [{"title": "define OTA frame", "owner": "Asha", "done_when": "spec", "depends_on": []},
                 {"title": "implement OTA", "done_when": "works", "depends_on": [0], "subtasks": [
                     {"title": "download part", "owner": "dev", "done_when": "d", "depends_on": []}, {"title": "flash part", "owner": "dev-2", "done_when": "f", "depends_on": []}]}]}));
+    }
+    if has("Plan only") && has("needs a helper") {
+        return block(
+            json!({"hire": [{"name": "dev-3", "copy_of": "dev", "why": "more hands"}], "tasks": [{"title": "x", "owner": "dev-3", "done_when": "x"}]}),
+        );
     }
     if has("Plan only") && has("vague thing") {
         return block(if has("User's answers") {
@@ -196,6 +206,12 @@ fn script(r: &Run, out: &mut Out) -> String {
 fn fake(r: &Run) -> Out {
     lock(&CALLS).push((r.prompt.clone(), r.agent.clone(), r.plan, r.model.clone()));
     let mut out = Out { tokens: 100, cost: 0.001, session: "s1".into(), ..Default::default() };
+    while r.prompt.contains("HOLD-ME") && HOLD.load(SeqCst) {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    if let Some(e) = lock(&FAIL).clone() {
+        return Out { error: e, ..out };
+    }
     let said = lock(&SAY).clone();
     out.text = said.unwrap_or_else(|| script(r, &mut out));
     out
@@ -262,6 +278,21 @@ fn say(text: Option<&str>) {
     *lock(&SAY) = text.map(str::to_string);
 }
 
+fn fail(error: Option<&str>) {
+    *lock(&FAIL) = error.map(str::to_string);
+}
+
+/// Every prompt since call n that has this in it.
+fn asked(n: usize, what: &str) -> usize {
+    lock(&CALLS)[n..].iter().filter(|c| c.0.contains(what)).count()
+}
+
+/// The folder and branch an agent gets for this task, made like right before a run.
+fn copy(id: i64) -> (String, String) {
+    clone::prepare(&db::get_task(id)).unwrap();
+    clone::folder(&db::get_task(id))
+}
+
 fn reply(id: i64, text: &str) {
     work::reply(id, text, "", "you").unwrap();
 }
@@ -288,6 +319,19 @@ fn whole_studio() {
     library(fw, qa);
     let google = || crate::ai::add("Google", "agy", "", "");
     assert!(google().is_ok() && google().is_err()); // one login per computer
+    // a new account never gets the login folder of a removed one
+    let home = |id: i64| PathBuf::from(crate::ai::get(id).unwrap().s("home"));
+    let codex = || crate::ai::add("Work", "codex", "", "").unwrap();
+    let (first, second) = (codex(), codex());
+    let old = home(second);
+    write(old.join("auth.json"), "login").unwrap();
+    crate::ai::remove(second);
+    let third = codex();
+    assert!(third > second && home(third) != old && !home(third).join("auth.json").exists() && old.join("auth.json").exists());
+    std::fs::create_dir_all(old.with_file_name(format!("codex-{}", third + 1))).unwrap(); // left by an older version
+    let fourth = codex();
+    assert!(home(fourth).ends_with(format!("codex-{fourth}-2")));
+    [first, third, fourth].into_iter().for_each(crate::ai::remove);
     screens(fw, qa);
 }
 
@@ -477,8 +521,8 @@ fn two_boards(fw: i64) {
     let (e, k, s) = (at("esp").to_string_lossy().to_string(), at("sensor").to_string_lossy().to_string(), at("esp").join("sub").to_string_lossy().to_string());
     let src = json!([{"folder": k, "about": "k", "ro": false}, {"folder": s, "about": "s", "ro": false}]).to_string();
     let t = db::add_task(fw, NewTask { title: "shared", owner: "writer", workdir: &e, sources: &src, ..Default::default() });
-    let main = clone::folder(&db::get_task(t), true).0;
-    let more = clone::others(&db::get_task(t), true);
+    let main = copy(t).0;
+    let more = clone::others(&db::get_task(t));
     assert_eq!(path_key(&more[1].path), path_key(Path::new(&main).join("sub").to_string_lossy().as_ref()));
     assert_eq!(clone::waiting(t).len(), 2);
     write(Path::new(&main).join("n.c"), "1").unwrap();
@@ -558,9 +602,9 @@ fn git(fw: i64) {
     // a request works in its own copy; your folder changes only when you merge
     let r = db::add_task(fw, NewTask { title: "add led blink", owner: "writer", workdir: &f, ..Default::default() });
     let k = db::add_task(fw, NewTask { title: "write blink", owner: "writer", workdir: &f, parent: r, ..Default::default() });
-    let (w, b) = clone::folder(&db::get_task(k), true);
+    let (w, b) = copy(k);
     assert!(b == format!("studio/task-{r}") && Path::new(&w).is_dir() && path_key(&w) != path_key(&f), "{w} {b}");
-    assert_eq!(clone::folder(&db::get_task(r), false).1, b);
+    assert_eq!(clone::folder(&db::get_task(r)).1, b);
     let wt = PathBuf::from(db::get_task(r).s("worktree"));
     write(wt.join("blink.c"), "blink").unwrap();
     write(wt.join("fw/build/app.bin"), "b").unwrap();
@@ -597,7 +641,7 @@ fn git(fw: i64) {
 
     // a clash merges nothing and leaves your folder clean
     let r3 = db::add_task(fw, NewTask { title: "clash", owner: "writer", workdir: &f, ..Default::default() });
-    let w3 = PathBuf::from(clone::folder(&db::get_task(r3), true).0);
+    let w3 = PathBuf::from(copy(r3).0);
     write(w3.join("a.c"), "theirs").unwrap();
     clone::save(&db::get_task(r3), "theirs").unwrap();
     write(mine.join("a.c"), "yours").unwrap();
@@ -608,7 +652,7 @@ fn git(fw: i64) {
 
     // push: only under a new name of its own, which then stays
     let r2 = db::add_task(fw, NewTask { title: "APP-12: Export report, send!", owner: "writer", workdir: &f, ..Default::default() });
-    let w2 = PathBuf::from(clone::folder(&db::get_task(r2), true).0);
+    let w2 = PathBuf::from(copy(r2).0);
     write(w2.join("t.c"), "t").unwrap();
     clone::save(&db::get_task(r2), "t").unwrap();
     for (name, why) in [
@@ -632,6 +676,36 @@ fn git(fw: i64) {
     assert!(!w2.exists() && !has(&mine, &format!("studio/task-{r2}")) && has(&src, name));
     for id in [r, r2, r3] {
         db::set_task(id, &[("status", "cancelled")]);
+    }
+
+    // a deleted task's number is not used again, and a copy it left behind is never taken over
+    let new = |title: &str, at: &str| db::add_task(fw, NewTask { title, owner: "writer", workdir: at, ..Default::default() });
+    let gone = new("deleted", &f);
+    let left = PathBuf::from(copy(gone).0);
+    work::delete(gone);
+    let next = new("next", &f);
+    assert!(next > gone && left.exists());
+    run(&mine, &["branch", &format!("studio/task-{next}")]);
+    write(mine.with_file_name("mine.studio").join(next.to_string()).join("old.c"), "old").unwrap();
+    let (dir, br) = copy(next);
+    assert!(br == format!("studio/task-{next}-2") && dir.ends_with(&format!("{next}-2")), "{dir} {br}");
+    // its copy was deleted by hand: made again on the same branch, with the work on it
+    write(Path::new(&dir).join("kept.c"), "kept").unwrap();
+    clone::save(&db::get_task(next), "kept").unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let (dir, again) = copy(next);
+    assert!(again == br && Path::new(&dir).join("kept.c").exists() && path_key(&dir) != path_key(&f), "{dir}");
+    clone::discard(next).unwrap();
+    // no copy possible: nothing runs, and your folder stays as it is
+    run(&d, &["clone", "-q", "src", "blocked"]);
+    write(d.join("blocked.studio"), "a file where the copies go").unwrap();
+    let b = new("no copy", &d.join("blocked").to_string_lossy());
+    let n = lock(&CALLS).len();
+    drain();
+    let x = db::get_task(b);
+    assert!(x.s("status") == "needs_you" && x.s("reason").starts_with(work::COPY_ASK) && asked(n, "from your Team Lead: no copy") == 0, "{x:?}");
+    for id in [next, b] {
+        work::cancel(id);
     }
 
     // looks stuck: nothing happened for a while; Restart puts it back in To do
@@ -710,6 +784,20 @@ fn tasks(fw: i64) {
         assert_eq!(status(r), "approved");
     }
     db::ex("UPDATE teams SET review_flow='agents' WHERE id=?", [fw]);
+    // an automatic run review that fails is not started again and again
+    db::ex("UPDATE teams SET run_review=? WHERE id=?", (now(), fw));
+    let r = add(fw, "reviewed once", "writer");
+    drain();
+    let n = lock(&CALLS).len();
+    fail(Some("exit code 1"));
+    for _ in 0..3 {
+        lessons::sweep();
+        until("the run review", || db::get_task(r).s("run_review") != lessons::PENDING && !engine::busy(&format!("lessons-{r}")));
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    fail(None);
+    assert_eq!((asked(n, "Review how this finished"), db::get_task(r).s("run_review")), (1, lessons::FAILED));
+    db::ex("UPDATE teams SET run_review=0 WHERE id=?", [fw]);
 }
 
 fn groups_and_meetings(fw: i64) -> i64 {
@@ -750,6 +838,16 @@ fn create_team() {
     assert_eq!(d["agents"].as_array().unwrap().len(), 1);
     d["agents"][0]["model"] = json!("sonnet");
     d["trust"] = json!(true);
+    // a build that fails half-way is no ready team, also when some agents are there already
+    let half = PathBuf::from(creator::get(id).unwrap().s("folder")).join(".claude/agents/jd-writer.md");
+    write(&half, "---\nname: jd-writer\ndescription: d\ntools: Read\n---\nx").unwrap();
+    fail(Some("exit code 1"));
+    creator::build(id, d.clone());
+    until("the failed build", || creator::get(id).unwrap().s("status") != "building");
+    fail(None);
+    let c = creator::get(id).unwrap();
+    assert!(c.s("status") == "error" && c.i("team_id") == 0 && c.s("chat").contains("exit code 1"), "{c:?}");
+    quiet();
     creator::build(id, d);
     until("the build", || creator::get(id).unwrap().s("status") != "building");
     let c = creator::get(id).unwrap();
@@ -859,11 +957,69 @@ fn planning(fw: i64) {
     let v = start("vague thing", "task");
     let ask = kids(v).into_iter().find(|k| k.s("owner") == "you").unwrap();
     assert!(ask.s("reason").contains("which board?"));
-    reply(ask.id(), "esp32");
+    work::tick();
     quiet();
+    assert!(kids(v).len() == 1 && status(v) == "todo", "it waits for your answers");
+    reply(ask.id(), "esp32");
+    work::tick();
+    quiet();
+    assert!(lock(&CALLS).last().unwrap().0.contains("User's answers:\nUser's decision: esp32"));
+    // one teammate does it: that is real work with a review, not the lead's final check of a request without parts
+    let n = lock(&CALLS).len();
     reply(v, "OK");
     assert_eq!(db::get_task(v).s("owner"), "writer");
-    work::cancel(v);
+    drain();
+    assert!(asked(n, "from your Team Lead: vague thing") == 1 && asked(n, "As Team Lead, check") == 0 && asked(n, "Review task") == 1 && finished(v));
+    // "Mark done" on the questions, or cancelling them, still has the lead plan it
+    for cancel in [false, true] {
+        let v = start("vague thing", "task");
+        let ask = kids(v)[0].id();
+        if cancel {
+            work::cancel(ask)
+        } else {
+            work::move_to(ask, "done").unwrap()
+        }
+        work::tick();
+        quiet();
+        let x = db::get_task(v);
+        assert!(work::plan_waits(&x) && lock(&CALLS).last().unwrap().0.contains("choose sensible defaults"), "{x:?}");
+        work::move_to(v, "todo").unwrap();
+        assert_eq!(db::get_task(v).s("reason"), work::PLAN_WAIT, "moving it never skips your OK");
+        work::cancel(v);
+    }
+    // a request for a teammate is no finished work either
+    let h = start("needs a helper", "task");
+    reply(h, "OK");
+    let who = kids(h)[0].id();
+    assert!(work::move_to(who, "done").is_err(), "only Add or Decline answers it");
+    work::hire(who, false).unwrap();
+    let n = lock(&CALLS).len();
+    drain();
+    assert!(asked(n, "from your Team Lead: needs a helper") == 1 && asked(n, "As Team Lead, check") == 0 && finished(h));
+    // a crash while the lead plans: it is planned again, never just done
+    HOLD.store(true, SeqCst);
+    let c = work::start_planning(fw, NewTask { title: "HOLD-ME crash", ..Default::default() });
+    until("planning", || engine::busy(&format!("plan-{fw}-{c}")));
+    assert_eq!(status(c), "running");
+    work::recover();
+    assert!(status(c) == "todo" && db::get_task(c).s("reason") == work::PLAN_WAIT && !work::ready_tasks().iter().any(|t| t.id() == c));
+    work::cancel(c);
+    HOLD.store(false, SeqCst);
+    until("the plan to end", || !engine::busy(&format!("plan-{fw}-{c}")));
+    // moving a working task stops its agent; its late result is dropped
+    HOLD.store(true, SeqCst);
+    let w = add(fw, "HOLD-ME work", "writer");
+    let n = lock(&CALLS).len();
+    work::tick();
+    until("the work", || engine::busy(&w.to_string()));
+    for st in ["running", "review", "needs_you", "stopped", "bogus"] {
+        assert!(work::move_to(w, st).is_err(), "{st}");
+    }
+    work::move_to(w, "done").unwrap();
+    HOLD.store(false, SeqCst);
+    drain();
+    let x = db::get_task(w);
+    assert!(x.s("status") == "done" && x.s("output").is_empty() && asked(n, "Review task") == 0, "{x:?}");
     // a paused team plans later
     db::ex("UPDATE teams SET running=0 WHERE id=?", [fw]);
     let n = lock(&CALLS).len();

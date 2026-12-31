@@ -67,6 +67,11 @@ CREATE INDEX IF NOT EXISTS times_task ON times(task_id);
 CREATE TRIGGER IF NOT EXISTS task_time AFTER UPDATE OF status ON tasks WHEN OLD.status IS NOT NEW.status BEGIN
   INSERT INTO times(task_id,status,ts) VALUES(NEW.id, NEW.status, (julianday('now')-2440587.5)*86400.0); END;
 CREATE TRIGGER IF NOT EXISTS task_gone AFTER DELETE ON tasks BEGIN DELETE FROM times WHERE task_id=OLD.id; END;
+CREATE TABLE IF NOT EXISTS ids(t TEXT PRIMARY KEY, last INTEGER);
+CREATE TRIGGER IF NOT EXISTS task_id_used AFTER DELETE ON tasks BEGIN
+  INSERT INTO ids VALUES('tasks', OLD.id) ON CONFLICT(t) DO UPDATE SET last=max(last, excluded.last); END;
+CREATE TRIGGER IF NOT EXISTS account_id_used AFTER DELETE ON accounts BEGIN
+  INSERT INTO ids VALUES('accounts', OLD.id) ON CONFLICT(t) DO UPDATE SET last=max(last, excluded.last); END;
 ";
 /// Columns added after the first version: (table, column, type). Older databases get them at start.
 const COLUMNS: &[(&str, &str, &str)] = &[
@@ -97,13 +102,13 @@ const COLUMNS: &[(&str, &str, &str)] = &[
     ("tasks", "labels", "TEXT DEFAULT ''"),
     ("tasks", "jira_key", "TEXT DEFAULT ''"),
     ("tasks", "workdir", "TEXT DEFAULT ''"),
-    ("tasks", "kind", "TEXT DEFAULT 'task'"),    // task | project | hire (the lead asks you to add a teammate)
-    ("tasks", "parent", "TEXT DEFAULT ''"),      // the project/task this one belongs to ('' = top level)
-    ("tasks", "merged", "TEXT DEFAULT ''"),      // the task whose run does this one's work too (together.rs)
-    ("tasks", "go", "TEXT DEFAULT ''"),          // '1' = you ran this task itself, although its team is paused
-    ("tasks", "auto_n", "TEXT DEFAULT '0'"),     // how many times the lead decided this in your place
+    ("tasks", "kind", "TEXT DEFAULT 'task'"), // task | project | hire (the lead asks you to add a teammate) | ask (the lead asks before it can plan)
+    ("tasks", "parent", "TEXT DEFAULT ''"),   // the project/task this one belongs to ('' = top level)
+    ("tasks", "merged", "TEXT DEFAULT ''"),   // the task whose run does this one's work too (together.rs)
+    ("tasks", "go", "TEXT DEFAULT ''"),       // '1' = you ran this task itself, although its team is paused
+    ("tasks", "auto_n", "TEXT DEFAULT '0'"),  // how many times the lead decided this in your place
     ("tasks", "suggestions", "TEXT DEFAULT ''"), // JSON hints for a "needs you" item
-    ("tasks", "lead_plan", "TEXT DEFAULT ''"),   // JSON: the lead's plan while it waits for your OK
+    ("tasks", "lead_plan", "TEXT DEFAULT ''"), // JSON: the lead's plan while it waits for your OK
     ("tasks", "branch", "TEXT DEFAULT ''"),
     ("tasks", "base", "TEXT DEFAULT ''"),
     ("tasks", "pushed_as", "TEXT DEFAULT ''"),
@@ -250,6 +255,12 @@ pub fn log(text: &str, task_id: i64) {
     ex("INSERT INTO logs(task_id, ts, text) VALUES(?,?,?)", rusqlite::params![id, now(), text]);
 }
 
+/// SQL for the next id of `tasks` or `accounts`. The number of a deleted row is never given out again: its branch copy
+/// or login folder can still be on disk.
+pub fn next_id(table: &str) -> String {
+    format!("(SELECT max(COALESCE((SELECT MAX(id) FROM {table}),0), COALESCE((SELECT last FROM ids WHERE t='{table}'),0))+1)")
+}
+
 /// A new task. Fields beyond the basics default to empty.
 #[derive(Default, Clone)]
 pub struct NewTask<'a> {
@@ -281,8 +292,11 @@ pub fn add_task(team_id: i64, t: NewTask) -> i64 {
     let go = one("SELECT go FROM tasks WHERE id=?", [src]).map(|r| r.s("go").to_string()).unwrap_or_default();
     let parent = if t.parent != 0 { t.parent.to_string() } else { String::new() };
     let id = ex(
-        "INSERT INTO tasks(team_id,title,owner,done_when,origin,created,description,priority,due,labels,jira_key,workdir,kind,parent,go,about,sources,skills,only) \
-         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        &format!(
+            "INSERT INTO tasks(id,team_id,title,owner,done_when,origin,created,description,priority,due,labels,jira_key,workdir,kind,parent,go,about,sources,skills,only) \
+             VALUES({},?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            next_id("tasks")
+        ),
         rusqlite::params![
             team_id,
             t.title,

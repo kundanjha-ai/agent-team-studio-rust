@@ -59,9 +59,7 @@ pub fn card(tid: i64, x: &Row, flow: &str) -> Html {
     let actions = h!(
         "{}{}{}{}{}{}",
         item("Edit", "").dlg(format!("/dlg/task/edit/{id}")),
-        each(COLS.iter().filter(|(k, _)| *k != st && *k != "stopped"), |(k, l)| item(&format!("Move to {l}"), "")
-            .post(format!("/do/task/status/{id}/{k}"))
-            .into_html()),
+        each(moves(x), |(k, l)| item(&format!("Move to {l}"), "").post(format!("/do/task/status/{id}/{k}")).into_html()),
         when(!x.s("merged").is_empty() && st == "todo", || item("Run separately", "").post(format!("/do/task/split/{id}")).into_html()),
         when(pausable(x), || item(pause, "").post(&pause_to).into_html()),
         item("Cancel task", "").dlg(format!("/dlg/task/cancel/{id}")),
@@ -692,10 +690,7 @@ pub fn act(p: &[&str], r: &Form) -> Res<Do> {
             Ok(d.close().unpick().ok(&format!("{} task(s) will run{runs}, at most {} at a time.", ids.len(), db::pref_n("max_parallel"))))
         }
         ["status", id, st] => {
-            if !COLS.iter().any(|(k, _)| k == st) {
-                return Err(NONE.into());
-            }
-            db::set_task(there("tasks", super::id(id))?.id(), &[("status", st), ("reason", "")]);
+            work::move_to(there("tasks", super::id(id))?.id(), st)?;
             Ok(d)
         }
         [what @ ("split" | "restart" | "pause" | "resume" | "ok" | "cancel" | "delete"), id] => {

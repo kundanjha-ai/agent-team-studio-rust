@@ -10,6 +10,7 @@ use std::sync::{LazyLock, Mutex};
 
 const HEAD: &str = "## Lessons learned";
 pub const PENDING: &str = "…"; // tasks.run_review while the review is being written
+pub const FAILED: &str = "failed"; // ... and after one that failed: only you start it again, or it would run for ever
 static BUSY: LazyLock<Mutex<HashSet<i64>>> = LazyLock::new(Default::default);
 
 /// What happened in a request, from the database only (no tokens).
@@ -63,8 +64,7 @@ pub fn review(rid: i64) {
     });
     work::record(team.id(), "run review", &r, rid, "retro");
     let Some(got) = work::parse_json(&r.text).filter(|g| g.is_object() && r.error.is_empty()) else {
-        set_task(rid, &[("run_review", "")]);
-        return db::log(&format!("Run review failed: {}", if r.error.is_empty() { "no answer" } else { &r.error }), rid);
+        return failed(rid, if r.error.is_empty() { "no answer" } else { &r.error });
     };
     for x in got["lessons"].as_array().into_iter().flatten().take(3) {
         let who = work::text(&x["agent"]);
@@ -84,6 +84,13 @@ pub fn review(rid: i64) {
     db::log("Run review written. Its suggested lessons are on this page and on the Team tab.", rid);
 }
 
+fn failed(rid: i64, why: &str) {
+    // cut off by closing the Studio: that is no failure, the next start may do it
+    let closing = engine::CLOSING.load(std::sync::atomic::Ordering::SeqCst);
+    set_task(rid, &[("run_review", if closing { "" } else { FAILED })]);
+    db::log(&format!("Run review failed: {why}"), rid);
+}
+
 pub fn start(rid: i64) {
     if !lock(&BUSY).insert(rid) {
         return;
@@ -91,10 +98,7 @@ pub fn start(rid: i64) {
     set_task(rid, &[("run_review", PENDING)]); // the page shows 'writing' at once
     std::thread::spawn(move || {
         if let Err(e) = guarded(|| review(rid)) {
-            let _ = guarded(|| {
-                set_task(rid, &[("run_review", "")]);
-                db::log(&format!("Run review failed: {e}"), rid);
-            });
+            let _ = guarded(|| failed(rid, &e));
         }
         lock(&BUSY).remove(&rid);
     });

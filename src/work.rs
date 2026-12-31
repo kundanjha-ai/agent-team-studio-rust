@@ -194,7 +194,7 @@ pub fn plan(team_id: i64, g: Goal) -> Vec<i64> {
     let shape = if project { SHAPE_PROJECT } else { SHAPE_TASK };
     let mut dirs = vec![g.workdir.to_string()];
     if let Some(t) = db::task(g.parent) {
-        let more = clone::others(&t, false);
+        let more = clone::others(&t);
         if !more.is_empty() {
             folder = sources_text(&t, g.workdir, "", &more);
             steps += &format!("\n\n{PLAN_SOURCES}");
@@ -258,17 +258,17 @@ pub fn plan(team_id: i64, g: Goal) -> Vec<i64> {
     if none && !questions.is_empty() {
         let ql = db::bullets(&questions);
         let title = format!("Lead's questions before planning: {}", head(g.text, 90));
-        let tid = db::add_task(team_id, NewTask { title: &title, owner: "you", priority: "high", description: &ql, ..base });
+        let tid = db::add_task(team_id, NewTask { title: &title, owner: "you", kind: "ask", priority: "high", description: &ql, ..base });
         set_task(tid, &[("status", "needs_you"), ("reason", &format!("The lead needs answers before planning:\n{ql}"))]);
         if parent != 0 {
             depend(parent, tid);
-            set_task(parent, &[("status", "todo")]);
+            set_task(parent, &[("status", "todo"), ("reason", PLAN_WAIT)]); // planned again once you answered
         }
         return vec![tid];
     }
     if none {
         let title = format!("Plan the goal: {}", head(g.text, 120));
-        let tid = db::add_task(team_id, NewTask { title: &title, owner: "you", ..base });
+        let tid = db::add_task(team_id, NewTask { title: &title, owner: "you", kind: "ask", ..base });
         set_task(tid, &[("status", "needs_you"), ("reason", &format!("The lead could not produce a plan. {}", head(why, 500)))]);
         if parent != 0 {
             set_task(parent, &[("status", "needs_you"), ("reason", &format!("The lead could not plan this. {}", head(why, 400)))]);
@@ -358,7 +358,7 @@ fn apply_plan(team_id: i64, got: &Value, origin: &str, parent: i64, workdir: &st
         }
     }
     let owner_of = |it: &Value| db::role(team_id, &text(&it["owner"]));
-    let sources = db::task(parent).map_or(vec![], |t| clone::others(&t, false));
+    let sources = db::task(parent).map_or(vec![], |t| clone::others(&t));
     let only_of = |it: &Value| {
         let n = it["source"].as_i64().or_else(|| text(&it["source"]).trim().parse().ok()).unwrap_or(0);
         if !sources.is_empty() && (n == 1 || sources.iter().any(|s| s.n as i64 == n && !s.ro)) { n } else { 0 }
@@ -403,7 +403,10 @@ fn apply_plan(team_id: i64, got: &Value, origin: &str, parent: i64, workdir: &st
         }
         let only = only_of(it);
         let only = if only > 0 { only.to_string() } else { String::new() };
-        set_task(parent, &[("owner", &owner), ("done_when", &text(&it["done_when"])), ("status", "todo"), ("description", &desc), ("only", &only)]);
+        set_task(
+            parent,
+            &[("owner", &owner), ("done_when", &text(&it["done_when"])), ("status", "todo"), ("reason", ""), ("description", &desc), ("only", &only)],
+        );
         if let Some(h) = hires.get(&owner) {
             depend(parent, *h);
         }
@@ -447,7 +450,7 @@ fn apply_plan(team_id: i64, got: &Value, origin: &str, parent: i64, workdir: &st
     if parent != 0 {
         // the project/task itself waits for its tasks, then the lead checks it all together
         ids.iter().for_each(|x| depend(parent, *x));
-        set_task(parent, &[("owner", "lead"), ("status", "todo")]);
+        set_task(parent, &[("owner", "lead"), ("status", "todo"), ("reason", "")]);
         let ask = if hires.is_empty() { String::new() } else { format!("; asks you to approve {} new teammate(s)", hires.len()) };
         db::log(&format!("Lead planned {} task(s): {}{ask}", ids.len(), hashes(&ids)), parent);
     }
@@ -482,8 +485,9 @@ pub fn start_planning(team_id: i64, t: NewTask) -> i64 {
 
 fn plan_now(id: i64, extra: &str, round: i64) {
     let t = get_task(id);
-    set_task(id, &[("status", "running"), ("reason", "")]); // 'running' while the lead plans, so the scheduler doesn't start it
-    let goal = format!("{}{extra}", format!("{}\n\n{}", t.s("title"), t.s("description")).trim());
+    // 'running' while the lead plans, so the scheduler doesn't start it; the reason stays, so a crash can't skip the plan
+    set_task(id, &[("status", "running"), ("reason", PLAN_WAIT)]);
+    let goal = format!("{}{}{extra}", format!("{}\n\n{}", t.s("title"), t.s("description")).trim(), answers(id));
     spawn(
         move || {
             let origin = format!("{} #{id}", t.s("kind"));
@@ -493,6 +497,20 @@ fn plan_now(id: i64, extra: &str, round: i64) {
             let _ = guarded(|| set_task(id, &[("status", "needs_you"), ("reason", &format!("Planning failed: {e}"))]));
         },
     );
+}
+
+/// What the lead asked before planning, with your answers.
+fn answers(id: i64) -> String {
+    // a question you cancelled is answered too: the task must not wait for it
+    db::ex("DELETE FROM deps WHERE task_id=? AND depends_on IN (SELECT id FROM tasks WHERE kind='ask' AND status='cancelled')", [id]);
+    let asked = "SELECT * FROM tasks WHERE parent=? AND kind='ask' AND description!='' AND status IN ('done','approved','cancelled') ORDER BY id";
+    q(asked, [id.to_string()])
+        .iter()
+        .map(|a| {
+            let said = if a.s("output").is_empty() { "(none: choose sensible defaults and write each one down as an assumption)" } else { a.s("output") };
+            format!("\n\nThe lead asked:\n{}\n\nUser's answers:\n{said}", a.s("description"))
+        })
+        .collect()
 }
 
 /// Your answer to the lead's 'add a teammate' request. Yes: copy the role's agent file under the new name.
@@ -585,6 +603,7 @@ impl Drop for Ends {
     }
 }
 
+pub const COPY_ASK: &str = "Git could not make a separate copy of the project: ";
 pub const GONE_ASK: &str = "It waited for a cancelled task: ";
 
 /// A task that waits for a cancelled one would wait forever, so it asks you.
@@ -620,8 +639,13 @@ pub fn tick() {
         return;
     }
     ask_about_cancelled();
-    for t in q("SELECT t.id FROM tasks t JOIN teams m ON m.id=t.team_id WHERE t.status='todo' AND t.reason=? AND (m.running=1 OR t.go='1')", [PLAN_WAIT]) {
-        plan_now(t.id(), "", 0); // the team was started: plan what was added while it was paused
+    for t in q(
+        "SELECT t.id FROM tasks t JOIN teams m ON m.id=t.team_id WHERE t.status='todo' AND t.reason=? AND (m.running=1 OR t.go='1') AND NOT \
+         EXISTS(SELECT 1 FROM deps d JOIN tasks x ON x.id=d.depends_on WHERE d.task_id=t.id AND x.kind='ask' AND x.status NOT IN \
+         ('done','approved','cancelled'))",
+        [PLAN_WAIT],
+    ) {
+        plan_now(t.id(), "", 0); // added while the team was paused, or you answered the lead's questions
     }
     claim_unassigned();
     auto::sweep(); // teams with auto-approval: their lead decides "needs you" items
@@ -762,7 +786,7 @@ fn sources_text(t: &Row, main: &str, on_branch: &str, more: &[clone::Source]) ->
 pub(crate) fn context(t: &Row, on_branch: &str) -> String {
     let mut parts = vec![if solo::is(t.i("team_id")) { db::facts_block(t.i("team_id")) } else { team_view(t) }];
     let wd = t.s("workdir");
-    let more = clone::others(t, false);
+    let more = clone::others(t);
     if !more.is_empty() {
         parts.push(sources_text(t, wd, on_branch, &more));
         if !on_branch.is_empty() || more.iter().any(|s| !s.branch.is_empty()) {
@@ -810,8 +834,9 @@ pub(crate) fn context(t: &Row, on_branch: &str) -> String {
     parts.join("\n\n")
 }
 
+/// True when others did this task's work. The lead's questions and requests for a teammate are no work.
 fn has_parts(id: i64) -> bool {
-    one("SELECT 1 x FROM tasks WHERE parent=? AND status!='cancelled'", [id.to_string()]).is_some()
+    one("SELECT 1 x FROM tasks WHERE parent=? AND status!='cancelled' AND kind NOT IN ('hire','ask')", [id.to_string()]).is_some()
 }
 
 /// Writes an agent's steps to the task's activity log, with an optional [who] in front.
@@ -838,9 +863,13 @@ pub(crate) fn run_task(id: i64) {
     let mut t = get_task(id);
     let team = get_team(t.i("team_id"));
     lock(&RESTARTED).remove(&id); // the scheduler starts a task again only after its old run has ended
-    let (wd, br) = clone::folder(&t, true); // a Git project: the request's own branch copy, never your folder
+    if let Err(e) = clone::prepare(&t) {
+        let reason = format!("{COPY_ASK}{}. Nothing was started and your folder is unchanged. Fix this, then move the task to To do.", e.trim_end_matches('.'));
+        return set_task(id, &[("status", "needs_you"), ("reason", &reason)]);
+    }
+    let (wd, br) = clone::folder(&t); // a Git project: the request's own branch copy, never your folder
     t.set("workdir", wd.clone());
-    let more = clone::others(&t, true);
+    let more = clone::others(&t);
     let (mut dirs, may, mut deny) = rights(&t, &wd, &more);
     let or = |s: &str, d: &str| if s.is_empty() { d.to_string() } else { s.to_string() };
     let parts = has_parts(id);
@@ -1132,9 +1161,9 @@ fn report_end(t: &Row) -> &str {
 
 fn review_one(id: i64, check: &str, rev: &str) -> Verdict {
     let t = get_task(id);
-    let wd = clone::folder(&t, false).0; // the reviewer reads the branch copy the work is in
+    let wd = clone::folder(&t).0; // the reviewer reads the branch copy the work is in
     let team = get_team(t.i("team_id"));
-    let more = clone::others(&t, false);
+    let more = clone::others(&t);
     let code = if !more.is_empty() {
         format!(
             "{}\nCompare both sides of what the sources exchange, in the files. If another task of this request still has to change the other \
@@ -1202,7 +1231,7 @@ fn finish(id: i64) {
             plan: true,
             model: team.s("lead_model").into(),
             key: format!("signoff-{id}"),
-            dirs: vec![clone::folder(&t, false).0],
+            dirs: vec![clone::folder(&t).0],
             ..Default::default()
         });
         record(team.id(), "", &r, id, "sign-off");
@@ -1379,13 +1408,7 @@ pub fn reply(id: i64, text: &str, owner: &str, by: &str) -> Res<()> {
         // a decision task: your answer is its result, passed on to the tasks after it
         let out = format!("{}'s decision: {text}", if you { "User" } else { "Lead" });
         set_task(id, &[("status", "done"), ("reason", ""), ("output", &out)]);
-        db::log(&format!("{who} decided: {text}"), id);
-        if t.s("title").starts_with("Lead's questions")
-            && let Some(p) = db::task(t.i("parent"))
-        {
-            // answers in: the lead plans it now
-            plan_now(p.id(), &format!("\n\nThe lead asked:\n{}\n\nUser's answers:\n{text}", t.s("description")), 0);
-        }
+        db::log(&format!("{who} decided: {text}"), id); // answers to the lead's questions: tick() has it plan now
         return Ok(());
     }
     let notes = format!("{}\n[{by}] {text}", t.s("review_notes"));
@@ -1668,6 +1691,16 @@ pub fn remove_team(team_id: i64) {
 pub fn recover() {
     db::ex("UPDATE test_runs SET status='stopped', note='The Studio was closed.' WHERE status='running'", []);
     db::ex("UPDATE tasks SET run_review='' WHERE run_review=?", [lessons::PENDING]);
+    // the lead's questions from before they had a kind of their own, and the tasks that wait for the answers
+    db::ex(
+        "UPDATE tasks SET kind='ask' WHERE kind='task' AND owner='you' AND (title LIKE 'Lead''s questions before planning:%' OR title LIKE 'Plan the goal:%')",
+        [],
+    );
+    db::ex(
+        "UPDATE tasks SET reason=? WHERE status='todo' AND reason='' AND id IN (SELECT d.task_id FROM deps d JOIN tasks x ON x.id=d.depends_on \
+         WHERE x.kind='ask' AND x.parent=d.task_id AND x.status='needs_you')",
+        [PLAN_WAIT],
+    );
     for t in q("SELECT id FROM tasks WHERE status='running'", []) {
         set_task(t.id(), &[("status", "todo")]);
         db::log("The Studio was closed while this ran: it starts again.", t.id());
@@ -1697,7 +1730,7 @@ fn gone(id: i64) -> bool {
 
 /// Puts a working task back in To do and stops its agent; the stopped run's result is dropped.
 fn start_over(t: &Row) {
-    let planning = engine::busy(&format!("plan-{}-{}", t.i("team_id"), t.id()));
+    let planning = t.s("reason") == PLAN_WAIT || engine::busy(&format!("plan-{}-{}", t.i("team_id"), t.id()));
     lock(&RESTARTED).insert(t.id());
     set_task(t.id(), &[("status", "todo"), ("reason", if planning { PLAN_WAIT } else { "" })]);
     stop_runs(t);
@@ -1724,6 +1757,44 @@ pub fn restart(id: i64) -> Res<String> {
     start_over(&t);
     db::log("You restarted it because it looked stuck.", id);
     Ok(if get_team(t.i("team_id")).on("running") { "Restarted." } else { "Restarted. It starts again when the team is running." }.into())
+}
+
+/// Whether you may put a task in this column yourself. The others follow from what the agents do.
+pub fn can_move(t: &Row, to: &str) -> Res<()> {
+    if t.s("kind") == "hire" {
+        return Err("Press Add or Decline on this task instead.".into());
+    }
+    match to {
+        "done" | "approved" => Ok(()),
+        "todo" if t.s("owner") == "you" => Err("This one is yours: write your answer on the task.".into()),
+        "todo" => Ok(()),
+        _ => Err("The Studio sets this status itself, from what the agents do.".into()),
+    }
+}
+
+/// You move a task to another column. An agent working on it is stopped and its result dropped.
+pub fn move_to(id: i64, to: &str) -> Res<()> {
+    let t = get_task(id);
+    can_move(&t, to)?;
+    let working = ["running", "review"].contains(&t.s("status"));
+    if to == "todo" && working {
+        start_over(&t);
+    } else if to == "todo" {
+        // without a plan you approved, the lead plans it again
+        let r = t.s("reason");
+        let unplanned = [PLAN_WAIT, PAUSED_PLAN].contains(&r)
+            || r.contains("while planning")
+            || [PLAN_ASK, "Planning failed", "The lead could not plan"].iter().any(|s| r.starts_with(s));
+        set_task(id, &[("status", to), ("reason", if unplanned { PLAN_WAIT } else { "" })]);
+    } else {
+        if working {
+            lock(&RESTARTED).insert(id); // the stopped run ends without saving a result
+        }
+        set_task(id, &[("status", to), ("reason", "")]);
+        stop_runs(&t);
+    }
+    db::log(&format!("You moved it to {}.", if to == "todo" { "To do" } else { to }), id);
+    Ok(())
 }
 
 /// Stops a task's agent now (or keeps a waiting one from starting), and every unfinished task made from it. They stay in

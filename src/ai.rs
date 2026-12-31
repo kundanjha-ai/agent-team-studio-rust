@@ -110,9 +110,16 @@ pub fn add(name: &str, kind: &str, model: &str, cmd: &str) -> Res<i64> {
     }
     let rank = db::num("SELECT COALESCE(MAX(rank),0) FROM accounts", []) + 1;
     let name = if name.trim().is_empty() { kind_name(kind) } else { name.trim() };
-    let id = db::ex("INSERT INTO accounts(name, kind, rank, created, model, cmd) VALUES(?,?,?,?,?,?)", (name, kind, rank, now(), model.trim(), cmd.trim()));
+    let sql = format!("INSERT INTO accounts(id, name, kind, rank, created, model, cmd) VALUES({},?,?,?,?,?,?)", db::next_id("accounts"));
+    let id = db::ex(&sql, (name, kind, rank, now(), model.trim(), cmd.trim()));
     if kind != "custom" && db::one("SELECT 1 x FROM accounts WHERE kind=? AND home='' AND id!=?", (kind, id)).is_some() {
-        let home = HOME_DIR.join(format!("{kind}-{id}"));
+        // never the folder of an account removed earlier: that one's login is still in it
+        let mut home = HOME_DIR.join(format!("{kind}-{id}"));
+        let mut n = 2;
+        while home.exists() {
+            home = HOME_DIR.join(format!("{kind}-{id}-{n}"));
+            n += 1;
+        }
         std::fs::create_dir_all(&home).map_err(|e| e.to_string())?;
         db::ex("UPDATE accounts SET home=? WHERE id=?", (home.to_string_lossy(), id));
     }

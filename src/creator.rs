@@ -366,6 +366,11 @@ fn run_build(id: i64, design: &Value) {
     });
     work::record(0, "creator", &r, 0, "");
     let log = |m: &str| say(id, "build", m);
+    if !r.error.is_empty() {
+        // half a team must not look finished
+        say(id, "Agent Creator", &format!("The build stopped before it was finished, so no team was added. Press Build to try again. {}", tail(&r.error, 800)));
+        return set_status(id, "error");
+    }
     let mut bad = BTreeMap::new();
     for src in staged(&folder) {
         for f in ls(src.join("skills")).into_iter().filter(|f| f.join("SKILL.md").exists() && !f.join("SOURCE.md").exists()) {
@@ -392,8 +397,7 @@ fn run_build(id: i64, design: &Value) {
         log(&format!("Validation:\n{}", tail(&rep, 2500)));
     }
     let Some(p) = T::find_teams(&folder, 3).into_iter().next() else {
-        let why = if r.error.is_empty() { &r.text } else { &r.error };
-        say(id, "Agent Creator", &format!("The build finished without a team folder. {}", tail(why, 800)));
+        say(id, "Agent Creator", &format!("The build finished without a team folder. {}", tail(&r.text, 800)));
         return set_status(id, "error");
     };
     let path = p.to_string_lossy().to_string();
