@@ -284,10 +284,15 @@ fn arr<'a>(v: &'a Value, k: &str) -> &'a [Value] {
     v[k].as_array().map_or(&[], Vec::as_slice)
 }
 
+/// A name as the builder writes it in an agent file: "Test Writer" -> "test-writer".
+fn kebab(name: &str) -> String {
+    name.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join("-")
+}
+
 /// Give each teammate the skills chosen in the review. One that fails is skipped and told.
 pub fn add_skills(tid: i64, agents: &[Value], log: &dyn Fn(&str)) {
     let path = db::get_team(tid).s("path").to_string();
-    let have: HashMap<String, PathBuf> = T::agents(&path).into_iter().map(|a| (a.name, a.file)).collect();
+    let have: HashMap<String, (String, PathBuf)> = T::agents(&path).into_iter().map(|a| (kebab(&a.name), (a.name, a.file))).collect();
     let mut bad = BTreeSet::new();
     for a in agents {
         let (who, want) = (work::text(&a["name"]), arr(a, "skills"));
@@ -295,14 +300,14 @@ pub fn add_skills(tid: i64, agents: &[Value], log: &dyn Fn(&str)) {
             continue;
         }
         let names: Vec<String> = want.iter().map(|s| work::text(&s["name"])).collect();
-        let Some(file) = have.get(&who) else {
+        let Some((who, file)) = have.get(&kebab(&who)) else {
             log(&format!("{who} is not in the built team, so these skills were not added: {}", names.join(", ")));
             continue;
         };
         let mut got = vec![];
         for (s, name) in want.iter().zip(&names).filter(|(_, n)| !bad.contains(*n)).collect::<Vec<_>>() {
             let id = work::text(&s["id"]);
-            let r = if id.is_empty() { skills::install_for(&path, file, name) } else { alts::give(&id, tid, std::slice::from_ref(&who)).map(|_| ()) };
+            let r = if id.is_empty() { skills::install_for(&path, file, name) } else { alts::give(&id, tid, std::slice::from_ref(who)).map(|_| ()) };
             match r {
                 Ok(()) => got.push(name.as_str()),
                 Err(e) => {

@@ -1386,6 +1386,16 @@ fn library(fw: i64, qa: i64) {
         (a.code, String::from_utf8_lossy(&a.body).into_owned())
     };
     let id_of = |n: &str| alts::drafts(alts::LIB, alts::NEW).into_iter().find(|x| x.name == n).unwrap().id;
+    // a design may say "Two Words" where the built agent is called two-words: it still gets its skills
+    let file = PathBuf::from(&path).join(".claude/agents/two-words.md");
+    write(&file, "---\nname: two-words\ndescription: d\ntools: Read\n---\nx").unwrap();
+    let said = std::cell::RefCell::new(vec![]);
+    let design = ["Two Words", "Nobody"].map(|n| json!({"name": n, "skills": [{"name": "good", "id": id_of("good")}]}));
+    creator::add_skills(fw, &design, &|m| said.borrow_mut().push(m.to_string()));
+    let said = said.into_inner();
+    assert!(said.len() == 2 && said[0] == "Skills added for two-words: good" && said[1].starts_with("Nobody is not in"), "{said:?}");
+    assert!(crate::team::frontmatter(&file).0["skills"].contains("good"));
+    std::fs::remove_file(&file).unwrap();
     let window = web::dispatch(false, "/dlg/solo/new", "", false, b"");
     let window = String::from_utf8_lossy(&window.body).into_owned();
     assert!(window.contains(&id_of("good")) && !["risky", "critical", "broken"].iter().any(|n| window.contains(&id_of(n))));
